@@ -15,7 +15,6 @@ void main() {
   final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
 
   const notificationChannel = MethodChannel('sing_along/notification');
-  const overlayChannel = MethodChannel('x-slayer/overlay_channel');
   const positionChannel = EventChannel('sing_along/playback_position');
 
   setUpAll(() async {
@@ -37,16 +36,6 @@ void main() {
           return null;
       }
     });
-    messenger.setMockMethodCallHandler(overlayChannel, (call) async {
-      switch (call.method) {
-        case 'checkPermission':
-          return false;
-        case 'isOverlayActive':
-          return false;
-        default:
-          return null;
-      }
-    });
     messenger.setMockStreamHandler(
       positionChannel,
       MockStreamHandler.inline(onListen: (arguments, events) {}),
@@ -55,7 +44,6 @@ void main() {
 
   tearDown(() {
     messenger.setMockMethodCallHandler(notificationChannel, null);
-    messenger.setMockMethodCallHandler(overlayChannel, null);
     messenger.setMockStreamHandler(positionChannel, null);
   });
 
@@ -74,6 +62,5 @@ void main() {
 
     expect(find.text('sing-along'), findsOneWidget);
     expect(find.text('알림 접근 권한'), findsOneWidget);
-    expect(find.text('다른 앱 위에 표시'), findsOneWidget);
   });
 }

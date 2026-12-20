@@ -2,10 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_overlay_window/flutter_overlay_window.dart';
 
 import 'app/lyrics/full_screen_lyrics_page.dart';
-import 'app/lyrics/saved_lyrics_view_page.dart';
 import 'app/lyrics/saved_songs_list_page.dart';
 import 'app/onboarding/permission_screen.dart';
 import 'app/settings/translation_settings_page.dart';
@@ -19,14 +17,6 @@ import 'data/repositories/lyrics_page_repository.dart';
 import 'data/repositories/lyrics_repository.dart';
 import 'song_detection/now_playing_model.dart';
 import 'song_detection/now_playing_watcher.dart';
-
-// A `part` (not a plain import) so overlayMain() lives in this library's
-// symbol table — flutter_overlay_window's native side resolves entry points
-// by unqualified name against the app's main library, and a plain import
-// doesn't re-export symbols into it, which is why a separate imported
-// library silently fails to resolve ("Could not resolve main entrypoint
-// function") even though the function itself compiles fine.
-part 'overlay_main.dart';
 
 // Read from env.local.json via --dart-define-from-file — never a build-time constant checked
 // into source. Empty when not supplied, which LyricsPageRepository/ClaudeLyricsSearchClient
@@ -42,11 +32,10 @@ const bool _enableCustomTranslationKey =
     bool.fromEnvironment('ENABLE_CUSTOM_TRANSLATION_KEY', defaultValue: true);
 
 void main() async {
-  // Only the main engine ever touches Hive — see hive_bootstrap.dart.
   WidgetsFlutterBinding.ensureInitialized();
-  // Every screen in the main engine shares the same MetalTheme.base background, so this is set
-  // once globally rather than per-page — otherwise the system nav bar defaults to its own
-  // light/gray chrome, which stands out against the app's dark theme.
+  // Every screen shares the same MetalTheme.base background, so this is set once globally
+  // rather than per-page — otherwise the system nav bar defaults to its own light/gray chrome,
+  // which stands out against this app's dark theme.
   SystemChrome.setSystemUIOverlayStyle(
     const SystemUiOverlayStyle(
       systemNavigationBarColor: MetalTheme.base,
@@ -89,15 +78,13 @@ class HomePage extends StatefulWidget {
 class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   PermissionStatus _permissionStatus = const PermissionStatus(
     notificationAccessGranted: false,
-    overlayGranted: false,
   );
-  bool _overlayActive = false;
   // Starts true since the app is always launched into the foreground; kept in sync with
-  // AppLifecycleState.resumed (Navigator pushes within this same app, like the full-screen
-  // lyrics page, never change this — only actually leaving the app does).
+  // AppLifecycleState.resumed (a Navigator push within this same app, like the full-screen
+  // lyrics page, never changes this — only actually leaving the app does).
   bool _isAppVisible = true;
-  // trackKey the currently-held lyrics/cache actually correspond to — lets a catch-up fetch
-  // tell whether it's already up to date with what's playing before firing.
+  // trackKey the currently-held lyrics actually correspond to — lets a catch-up fetch tell
+  // whether it's already up to date with what's playing before firing.
   String? _fetchedTrackKey;
   NowPlaying? _nowPlaying;
   late final NowPlayingWatcher _watcher;
@@ -112,22 +99,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   );
   StreamSubscription<NowPlaying?>? _positionSubscription;
   StreamSubscription<NowPlaying?>? _trackChangeSubscription;
-  StreamSubscription<dynamic>? _overlayMessageSubscription;
   String _lyricsStatus = '';
-  Map<String, dynamic>? _lastLyricsPayload;
-  List<LyricsLine> _currentLyrics = const [];
-  bool _currentLyricsIsUserPasted = false;
-  // Manual override for a song whose LRC timestamps look right but feel wrong in practice (a
-  // slightly-off match, odd LRCLIB timing, etc.) — set from the full-screen page's sync icon,
-  // reset back to false whenever a genuinely new track starts fetching.
-  bool _syncDisabledByUser = false;
-  // Mirrors _syncDisabledByUser's role, but for the small overlay's/full-screen page's manual
-  // +/-0.5s timing correction instead of the on/off toggle — same hub-and-spoke propagation
-  // through this HomePage (neither the overlay nor the full-screen page can reach the other
-  // directly), same per-track reset.
-  int _syncOffsetMs = 0;
-  bool _expandRequestInFlight = false;
-  bool _toggleInFlight = false;
   Timer? _stopDebounceTimer;
   // Some apps settle on a track's real title in stages — a short/partial string first, then
   // the full one a moment later (e.g. "Usseewa" then "うっせぇわ - Usseewa") — each of which is
@@ -140,7 +112,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   // trackKey of the most recently requested lyrics fetch — lets a fetch that's still running
   // when a newer track change starts recognize it's now stale once it finally completes.
   String? _latestRequestedTrackKey;
-  bool _overlayPositionSendInFlight = false;
   final TextEditingController _songSearchController = TextEditingController();
   final FocusNode _songSearchFocusNode = FocusNode();
   final GlobalKey _songSearchFieldKey = GlobalKey();
@@ -151,33 +122,15 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _watcher = NowPlayingWatcher();
-    _overlayMessageSubscription = FlutterOverlayWindow.overlayListener.listen((
-      event,
-    ) {
-      if (event is! Map) return;
-      switch (event['type']) {
-        case 'expand':
-          _onExpandRequested();
-        case 'closed':
-          // The overlay's own X button closed it — reflect that immediately rather than
-          // waiting for the next _refreshStatus() call (app resume, etc.), otherwise this
-          // screen's toggle button keeps reading "오버레이 닫기" for an overlay that's
-          // already gone.
-          if (mounted) setState(() => _overlayActive = false);
-        case 'syncOffset':
-          _onOverlaySyncOffsetChanged(event);
-      }
-    });
     _positionSubscription = _watcher.positionStream.listen((event) {
       if (!mounted) return;
       setState(() => _nowPlaying = event);
-      if (_overlayActive) _sendPositionToOverlay(event);
     });
     _trackChangeSubscription = _watcher.trackChanges.listen(_onTrackChanged);
     _refreshStatus();
     // The keyboard covers the bottom of the screen when the search field is focused, hiding
     // the results list right below it. Two things fix that together: collapsing the "현재 재생
-    // 중" card and "가사 표시" button (below) frees up most of the space the keyboard would
+    // 중" card and "가사 보기" button (below) frees up most of the space the keyboard would
     // otherwise eat into, and scrolling the field to the top of the viewport (instead of the
     // default "just barely visible" alignment) uses whatever room is left as efficiently as
     // possible. Note: whether the card/button actually collapse is driven by keyboard
@@ -205,7 +158,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _positionSubscription?.cancel();
     _trackChangeSubscription?.cancel();
-    _overlayMessageSubscription?.cancel();
     _stopDebounceTimer?.cancel();
     _trackChangeDebounceTimer?.cancel();
     _songSearchController.dispose();
@@ -213,159 +165,31 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     super.dispose();
   }
 
-  // The native side ticks every 16ms, but shareData() is a real cross-engine round trip
-  // (JSON encode, dispatch, wait for a reply) that reliably takes longer than that — firing
-  // one off on every single tick without waiting for the previous one to land queues up a
-  // pile of overlapping sends. Flutter's full-screen page never has this problem (it reads
-  // the position stream directly, same engine, no IPC at all), which is exactly why it kept
-  // syncing fine while the overlay didn't. Skipping a tick whenever a send is already in
-  // flight naturally paces this to whatever the channel can actually keep up with, instead
-  // of a fixed interval that might still be too fast on a slower device.
-  Future<void> _sendPositionToOverlay(NowPlaying? event) async {
-    if (_overlayPositionSendInFlight) return;
-    _overlayPositionSendInFlight = true;
-    try {
-      await FlutterOverlayWindow.shareData({
-        'type': 'position',
-        'trackKey': event?.trackKey,
-        'positionMs': event?.positionMs,
-        'durationMs': event?.durationMs,
-        // Captured right as this engine received the native tick — the
-        // overlay adds however long it took THIS ping to actually reach it
-        // (the shareData hop between the two engines, which isn't free)
-        // back onto positionMs, instead of quietly rendering an
-        // already-stale position as if it were current.
-        'capturedAtMs': DateTime.now().millisecondsSinceEpoch,
-      });
-    } finally {
-      _overlayPositionSendInFlight = false;
-    }
-  }
-
-  Future<void> _onExpandRequested() async {
-    // The overlay resends this same request a couple of times to cover a startup-timing gap
-    // in the message channel (see _requestExpand in overlay_main.dart) — without this guard,
-    // a second copy landing after the first is already mid-flight would push the full-screen
-    // route twice.
-    if (_expandRequestInFlight) return;
-    _expandRequestInFlight = true;
-    try {
-      // Hide the small card while the full-screen page is up, not just because it'd float on
-      // top of our own full-screen content, but because the overlay's TYPE_APPLICATION_OVERLAY
-      // window sits above regular app windows regardless of which app is in front.
-      await FlutterOverlayWindow.closeOverlay();
-      if (mounted) setState(() => _overlayActive = false);
-      await NotificationBridge.bringToFront();
-      _songSearchFocusNode.unfocus();
-      if (mounted) {
-        await Navigator.of(context).push(
-          _fadeThroughRoute(
-            FullScreenLyricsPage(
-              watcher: _watcher,
-              lyricsRepository: _lyricsRepository,
-              lyricsPageRepository: _lyricsPageRepository,
-              initialNowPlaying: _nowPlaying,
-              initialLines: _currentLyrics,
-              initialIsUserPasted: _currentLyricsIsUserPasted,
-              initialSyncDisabled: _syncDisabledByUser,
-              initialSyncOffsetMs: _syncOffsetMs,
-              onLyricsEdited: _applyLyricsResult,
-              onSyncToggled: _setSyncDisabled,
-              onSyncOffsetChanged: _setSyncOffset,
-            ),
-          ),
-        );
-        _songSearchFocusNode.unfocus();
-      }
-    } finally {
-      // Guaranteed to clear even if bringToFront/closeOverlay/the route throws — otherwise a
-      // single failed attempt would permanently block every future tap behind the in-flight
-      // guard above, with no way to recover short of restarting the app.
-      _expandRequestInFlight = false;
-    }
-    // Back from full-screen — restore the compact overlay the same way the toggle button does.
-    if (mounted && !_overlayActive) await _toggleOverlay();
-  }
-
   Future<void> _onTrackChanged(NowPlaying? nowPlaying) async {
     if (nowPlaying == null) {
       // A brief "nothing playing" blip — some apps momentarily clear their MediaSession
       // metadata while the user is seeking, which reads identically to "playback stopped" —
       // shouldn't be treated the same as it actually stopping. Wait a beat for a real track
-      // to reappear before wiping lyrics/position state out from under the overlay; if it
-      // does, this timer gets cancelled below and nothing was ever sent.
+      // to reappear before wiping lyrics state; if it does, this timer gets cancelled below.
       _stopDebounceTimer?.cancel();
       _stopDebounceTimer = Timer(const Duration(milliseconds: 400), () {
-        // A fetch for whatever was playing before this could still be in flight — make sure
-        // its result gets dropped instead of landing after this "stopped" state and looking
-        // like it's still playing.
         _latestRequestedTrackKey = null;
         if (!mounted) return;
-        setState(() {
-          _lyricsStatus = '';
-          _currentLyrics = const [];
-          _currentLyricsIsUserPasted = false;
-        });
-        _lastLyricsPayload = {
-          'type': 'lyrics',
-          'found': false,
-          'title': '',
-          'artist': '',
-        };
-        FlutterOverlayWindow.shareData(_lastLyricsPayload);
+        setState(() => _lyricsStatus = '');
       });
       return;
     }
     _stopDebounceTimer?.cancel();
-    // Neither the overlay nor the app's own screen is visible right now — there's nobody to
-    // show a fetch to, so skip the API calls and Hive cache write entirely rather than
-    // quietly accumulating data for songs the user never actually looked at. Whatever's
-    // playing when the overlay/app becomes visible again gets caught up then (see
-    // _catchUpLyricsIfNeeded), so nothing is permanently missed, just deferred.
-    if (!_shouldFetchLyrics) return;
+    // The app isn't visible right now — there's nobody to show a fetch to, so skip the API
+    // calls and Hive cache write entirely rather than quietly accumulating data for songs the
+    // user never actually looked at. Whatever's playing when the app becomes visible again
+    // gets caught up then (see _catchUpLyricsIfNeeded), so nothing is permanently missed.
+    if (!_isAppVisible) return;
     // Some apps' MediaSession metadata briefly glitches mid-playback (a position that jumps to
     // equal the duration, a transient blank state) — that resets trackChanges' own dedup (see
     // NowPlaying.trackKey), so the exact same, already-resolved song can fire *another* "track
-    // changed" event. If the unconditional loading ping below always fired first, that glitch
-    // would flash the overlay to "loading" and then — since the debounce below deliberately
-    // skips re-fetching a trackKey that's already resolved — just leave it stuck there forever,
-    // showing "가사 불러오는 중..." for a song the app actually already has the answer for. Resend
-    // what's already known instead of a loading ping whenever that's the case, so the glitch
-    // self-corrects immediately rather than needing an actual (skipped) fetch to clear it.
-    if (nowPlaying.trackKey == _fetchedTrackKey) {
-      // A slower fetch for a *different* song (started earlier, e.g. one that took the full
-      // not-found cascade) may still be in flight right now — it only checks
-      // _latestRequestedTrackKey against its own trackKey when it eventually resolves (see
-      // _fetchLyricsFor), so without updating it here too, that stale fetch would still look
-      // "current" once it lands and clobber the correct resend below with old data for a song
-      // that isn't even playing anymore.
-      _latestRequestedTrackKey = nowPlaying.trackKey;
-      final payload = _lastLyricsPayload;
-      if (payload != null) {
-        // This trackKey being already resolved means we're *not* fetching anything right
-        // now — whatever's being resent here is, by definition, already-known/saved data
-        // (the original fetch's own `fromCache` flag reflects whether *that* particular
-        // fetch was a cache hit, which is stale info by now and often still `false` from a
-        // song's very first play — without this override the small overlay's "저장됨" badge
-        // would then just never show for a song replayed within the same app session, even
-        // though it very much is saved by this point).
-        await FlutterOverlayWindow.shareData({...payload, 'fromCache': true});
-      }
-      return;
-    }
-    // Sent right away, not held behind the debounce below — the overlay/full-screen page only
-    // start tracking *this* song's position once they see its trackKey (see overlay_main.dart's
-    // _onPosition guard), so delaying this ping by the same 500ms as the fetch left the
-    // position display frozen on the *previous* song for that whole window every time a new
-    // track started — a real, sustained-feeling "1 second behind" right at the start of nearly
-    // every song, not the occasional debounce-driven double-fetch this was meant to prevent.
-    await FlutterOverlayWindow.shareData({
-      'type': 'lyrics',
-      'loading': true,
-      'trackKey': nowPlaying.trackKey,
-      'title': nowPlaying.title,
-      'artist': nowPlaying.artist ?? '',
-    });
+    // changed" event. Nothing to resend here (no overlay to keep in sync) — just skip re-fetching.
+    if (nowPlaying.trackKey == _fetchedTrackKey) return;
     // Wait out any further title changes before actually fetching — see
     // _trackChangeDebounceTimer's own comment for why a single song can otherwise trigger this
     // twice. Reads _nowPlaying (kept fresh by the position stream, independent of this trackKey
@@ -374,41 +198,17 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final requestedTrackKey = nowPlaying.trackKey;
     _trackChangeDebounceTimer?.cancel();
     _trackChangeDebounceTimer = Timer(const Duration(milliseconds: 500), () {
-      if (!_shouldFetchLyrics) return; // overlay/app got closed while this was waiting
+      if (!_isAppVisible) return; // app got backgrounded while this was waiting
       final latest = _nowPlaying;
       if (latest == null || latest.trackKey != requestedTrackKey) {
         return; // superseded by yet another title change before this one settled
       }
-      // Some apps' MediaSession metadata briefly glitches mid-playback (a position that
-      // jumps to equal the duration, a transient blank state) — that resets trackChanges'
-      // own dedup (see NowPlaying.trackKey), so the exact same song can fire *another* "track
-      // changed" event seconds after the first one, well outside this debounce window. Without
-      // this check, that second event would trigger a whole second fetch (or at best a
-      // pointless cache-hit round trip) for a song already showing correctly, flashing the
-      // overlay back to "loading" and right back to "found" for no reason — which is what
-      // actually looked like a broken state transition, not slowness.
-      if (latest.trackKey == _fetchedTrackKey) {
-        // Same reasoning as the earlier dedup check above — an older, slower fetch for a
-        // *different* song may still be in flight, and it only recognizes itself as stale by
-        // comparing against _latestRequestedTrackKey when it resolves. Not updating it here
-        // just because this particular event turned out to be a no-op glitch would leave that
-        // older fetch free to land later and overwrite whatever's correctly showing now.
-        _latestRequestedTrackKey = latest.trackKey;
-        return;
-      }
+      if (latest.trackKey == _fetchedTrackKey) return; // resolved in the meantime
       _fetchLyricsFor(latest);
     });
   }
 
-  bool get _shouldFetchLyrics => _overlayActive || _isAppVisible;
-
   Future<void> _fetchLyricsFor(NowPlaying nowPlaying) async {
-    // Only ever called for a genuine track change (a fresh fetch, or a catch-up for a song
-    // that isn't the one currently held) — never for the same song re-displaying, so this is
-    // always the right place to drop a manual sync-off choice (and offset correction) that
-    // belonged to the last song.
-    _syncDisabledByUser = false;
-    _syncOffsetMs = 0;
     if (nowPlaying.artist == null || nowPlaying.artist!.trim().isEmpty) {
       // Some apps report the title a beat before the artist tag finishes populating — fetching
       // (and caching!) immediately on a blank artist creates a second, wrongly-keyed cache
@@ -431,20 +231,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     // changes again before it finishes (a fast skip, or several in a row), whichever fetch
     // completes will check this before doing anything, so a slower/earlier one that resolves
     // after a newer one has already landed can recognize it's stale instead of overwriting
-    // the now-current song's lyrics with the one that used to be playing.
+    // the now-current song's status with the one that used to be playing.
     final requestedTrackKey = nowPlaying.trackKey;
     _latestRequestedTrackKey = requestedTrackKey;
-    // Sent immediately, before the (possibly several-second, for an uncached song) fetch
-    // below even starts — otherwise the overlay/full-screen page just keep showing the
-    // previous song's lines with nothing telling the user that's stale, right through the
-    // window where it's most likely to be confusing.
-    await FlutterOverlayWindow.shareData({
-      'type': 'lyrics',
-      'loading': true,
-      'trackKey': nowPlaying.trackKey,
-      'title': nowPlaying.title,
-      'artist': nowPlaying.artist ?? '',
-    });
     final result = await _lyricsRepository.getLyrics(
       title: nowPlaying.title,
       artist: nowPlaying.artist ?? '',
@@ -456,80 +245,31 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       return; // superseded — drop this result
     }
     _fetchedTrackKey = requestedTrackKey;
-    // Restores whatever correction was saved the last time this exact song played (0 for one
-    // that's never had one set) — overwrites the plain 0 reset above now that we actually know.
-    _syncOffsetMs = result.syncOffsetMs;
     if (mounted) setState(() => _lyricsStatus = _statusFor(result));
-    await _applyLyricsResult(nowPlaying, result);
+    if (result.found) await _recordRecentSong(nowPlaying);
   }
 
-  // Called whenever the overlay or the app's own screen just became visible — if track
-  // changes were being skipped while neither was up, this fetches for whatever's actually
-  // playing right now instead of waiting for the *next* track change (which might be
-  // minutes away, or never, if the same song keeps playing).
+  // Called whenever the app just became visible — if track changes were being skipped while
+  // it wasn't, this fetches for whatever's actually playing right now instead of waiting for
+  // the *next* track change (which might be minutes away, or never, if the same song keeps
+  // playing).
   Future<void> _catchUpLyricsIfNeeded() async {
     final current = _nowPlaying;
     if (current == null || current.trackKey == _fetchedTrackKey) return;
     await _fetchLyricsFor(current);
   }
 
-  // Pushes a lyrics result out to both this screen's own state and the overlay — shared by a
-  // normal track-change fetch and by the full-screen page editing the current song's lyrics
-  // by hand (a paste-in, or discarding one back to the API result), so the small overlay
-  // reflects that edit immediately instead of sitting on whatever it had before.
-  Future<void> _applyLyricsResult(
-    NowPlaying nowPlaying,
-    LyricsResult result,
-  ) async {
-    // Also reached from the full-screen page's paste-in/refetch edits (not just a normal
-    // fetch) — marking the track as up to date either way stops a later catch-up fetch from
-    // clobbering a user's manual paste-in the next time the overlay/app becomes visible.
-    _fetchedTrackKey = nowPlaying.trackKey;
-    if (mounted) {
-      setState(() {
-        _currentLyrics = result.found ? result.lines : const [];
-        _currentLyricsIsUserPasted = result.isUserPasted;
-      });
-    }
-    if (result.found) await _recordRecentSong(nowPlaying);
-    _lastLyricsPayload = {
-      'type': 'lyrics',
-      'found': result.found,
-      'fromCache': result.fromCache,
-      'isUserPasted': result.isUserPasted,
-      'syncDisabled': _syncDisabledByUser,
-      'syncOffsetMs': _syncOffsetMs,
-      'trackKey': nowPlaying.trackKey,
-      'title': nowPlaying.title,
-      'artist': nowPlaying.artist ?? '',
-      'durationMs': nowPlaying.durationMs,
-      'lines': [
-        for (final line in result.lines)
-          {
-            't': line.timestampMs,
-            'o': line.original,
-            'p': line.phonetic,
-            'tr': line.translation,
-          },
-      ],
-    };
-    // shareData only reaches a listener that's alive *right now* — if the
-    // overlay isn't open yet, this is lost, so _toggleOverlay() re-sends
-    // this same cached payload once the overlay actually comes up.
-    await FlutterOverlayWindow.shareData(_lastLyricsPayload);
-  }
-
   // The "최근 들은 곡" section on the home screen only ever shows this many — but the box
-  // itself keeps far more (see _recentSongsStorageCap below) so the title search field further
-  // down can still find something played a while ago, not just the last handful of songs.
+  // itself keeps far more (see _recentSongsStorageCap below) so the saved-songs search field
+  // further down can still find something looked up a while ago, not just the last handful.
   static const int _recentSongsDisplayCount = 3;
-  // A generous safety cap so the box doesn't grow forever over a long listening history —
-  // not meant to be reached in normal use, unlike the old 4-item display cap this replaced.
+  // A generous safety cap so the box doesn't grow forever over a long listening history — not
+  // meant to be reached in normal use.
   static const int _recentSongsStorageCap = 500;
 
-  // Keyed by the same cache key the lyrics box uses, so replaying a song updates its
-  // position in the list instead of adding a duplicate. Only title/artist are duplicated
-  // here — the actual lines are looked up from the lyrics box by key when the user opens one.
+  // Keyed by the same cache key the lyrics box uses, so replaying a song updates its position
+  // in the list instead of adding a duplicate. Only title/artist are duplicated here — the
+  // actual lyrics are looked up fresh (via Claude) whenever the user opens one.
   Future<void> _recordRecentSong(NowPlaying nowPlaying) async {
     final key = TitleNormalizer.cacheKey(
       nowPlaying.title,
@@ -576,7 +316,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   // Case-insensitive substring match on title (and artist, so searching "novelbright" finds
   // their songs too even if the query doesn't match any title) — across every song this device
-  // has ever fetched lyrics for, not just the "최근 들은 곡" shortlist.
+  // has ever played, not just the "최근 들은 곡" shortlist.
   List<RecentSongEntry> _searchRecentSongs(String query) {
     final needle = query.trim().toLowerCase();
     if (needle.isEmpty) return const [];
@@ -589,81 +329,38 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         .toList();
   }
 
+  // Opens the Claude-found lyrics webpage for a saved song — a one-shot lookup for this exact
+  // title/artist (no watcher: this song may not even be what's currently playing, if anything
+  // is), independent of whatever's live on the home screen's own "현재 재생 중" card.
   Future<void> _openSavedLyrics(RecentSongEntry entry) async {
-    final result = _lyricsRepository.getCachedByKey(entry.cacheKey);
-    if (!mounted || result == null) return;
-    // Otherwise the search field (still focused from picking this result out of the results
-    // list) regains focus on return and pops the keyboard straight back up over the home
-    // screen — unfocus before leaving and again after returning covers both the outgoing
-    // transition and Android restoring focus to it once this route is back on top.
     _songSearchFocusNode.unfocus();
     await Navigator.of(context).push(
       _fadeThroughRoute(
-        SavedLyricsViewPage(
+        FullScreenLyricsPage(
+          lyricsPageRepository: _lyricsPageRepository,
           title: entry.title,
           artist: entry.artist,
-          lines: result.lines,
         ),
       ),
     );
     _songSearchFocusNode.unfocus();
   }
 
-  // The full-screen page's sync icon is the only place this gets toggled — reversible any
-  // number of times for the current song, propagated here so the small overlay (which has no
-  // room for its own toggle) picks up the same choice.
-  Future<void> _setSyncDisabled(bool disabled) async {
-    if (_syncDisabledByUser == disabled) return;
-    _syncDisabledByUser = disabled;
-    final payload = _lastLyricsPayload;
-    if (payload == null) return;
-    _lastLyricsPayload = {...payload, 'syncDisabled': disabled};
-    await FlutterOverlayWindow.shareData(_lastLyricsPayload);
-  }
-
-  // Called when the full-screen page's own +/- buttons change the offset — same propagation
-  // as _setSyncDisabled above, so the small overlay (open or not right now) picks up the same
-  // correction next time it renders.
-  Future<void> _setSyncOffset(int offsetMs) async {
-    if (_syncOffsetMs == offsetMs) return;
-    _syncOffsetMs = offsetMs;
-    await _persistSyncOffset(offsetMs);
-    final payload = _lastLyricsPayload;
-    if (payload == null) return;
-    _lastLyricsPayload = {...payload, 'syncOffsetMs': offsetMs};
-    await FlutterOverlayWindow.shareData(_lastLyricsPayload);
-  }
-
-  // Shared by both directions (full-screen page's own buttons, and the overlay's relayed
-  // change below) — remembers the correction against whichever song is actually playing right
-  // now, so it comes back automatically the next time that song plays.
-  Future<void> _persistSyncOffset(int offsetMs) async {
+  Future<void> _showLyricsForCurrentSong() async {
     final nowPlaying = _nowPlaying;
     if (nowPlaying == null) return;
-    await _lyricsRepository.updateSyncOffset(
-      title: nowPlaying.title,
-      artist: nowPlaying.artist ?? '',
-      offsetMs: offsetMs,
+    _songSearchFocusNode.unfocus();
+    await Navigator.of(context).push(
+      _fadeThroughRoute(
+        FullScreenLyricsPage(
+          lyricsPageRepository: _lyricsPageRepository,
+          title: nowPlaying.title,
+          artist: nowPlaying.artist ?? '',
+          watcher: _watcher,
+        ),
+      ),
     );
-  }
-
-  // The mirror image of _setSyncOffset — the small overlay's own +/- buttons changed the
-  // offset instead, relayed here (the overlay can't reach the full-screen page directly) so
-  // that page picks up the same value the next time it's opened for this song. No need to
-  // shareData anything back out: the overlay that sent this already has the value locally.
-  Future<void> _onOverlaySyncOffsetChanged(Map event) async {
-    final offsetMs = event['offsetMs'] as int?;
-    if (offsetMs == null) return;
-    // Guards against a message for a song that's since been skipped past landing after the
-    // fact and overwriting the new song's already-reset offset — same trackKey staleness
-    // check _onPosition uses for the overlay's own position pings.
-    if (event['trackKey'] != _nowPlaying?.trackKey) return;
-    _syncOffsetMs = offsetMs;
-    await _persistSyncOffset(offsetMs);
-    final payload = _lastLyricsPayload;
-    if (payload != null) {
-      _lastLyricsPayload = {...payload, 'syncOffsetMs': offsetMs};
-    }
+    _songSearchFocusNode.unfocus();
   }
 
   String _statusFor(LyricsResult result) {
@@ -681,7 +378,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final wasVisible = _isAppVisible;
     _isAppVisible = state == AppLifecycleState.resumed;
     if (state == AppLifecycleState.resumed) {
-      // Both permissions are granted through a system Settings screen, not a runtime
+      // Notification access is granted through a system Settings screen, not a runtime
       // dialog, so re-check status whenever the user comes back to the app.
       _refreshStatus();
       if (!wasVisible) _catchUpLyricsIfNeeded();
@@ -691,103 +388,15 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   Future<void> _refreshStatus() async {
     final results = await Future.wait<dynamic>([
       PermissionStatus.current(),
-      FlutterOverlayWindow.isActive(),
       NotificationBridge.getCurrentMedia(),
     ]);
     if (!mounted) return;
     setState(() {
       _permissionStatus = results[0] as PermissionStatus;
-      _overlayActive = results[1] as bool;
-      // Authoritative snapshot from the native side — including a stop that happened
-      // while the app was backgrounded — so this must overwrite, not just fill a gap.
-      _nowPlaying = results[2] as NowPlaying?;
+      // Authoritative snapshot from the native side — including a stop that happened while
+      // the app was backgrounded — so this must overwrite, not just fill a gap.
+      _nowPlaying = results[1] as NowPlaying?;
     });
-  }
-
-  Future<void> _toggleOverlay() async {
-    // A fast double-tap (or a tap landing while _onExpandRequested's own reopen is still
-    // running) would otherwise start a second show/close sequence before the first one's
-    // native calls and delays have settled, racing them against each other and leaving
-    // _overlayActive out of sync with what's actually on screen.
-    if (_toggleInFlight) return;
-    setState(() => _toggleInFlight = true);
-    try {
-      await _runToggleOverlay();
-    } finally {
-      if (mounted) setState(() => _toggleInFlight = false);
-    }
-  }
-
-  Future<void> _runToggleOverlay() async {
-    if (_overlayActive) {
-      await FlutterOverlayWindow.closeOverlay();
-    } else {
-      // showOverlay()'s `height` is consumed as raw physical pixels (unlike the plugin's
-      // resizeOverlay(), which runs it through a dp->px conversion), so it has to be scaled by
-      // the device's actual pixel ratio to land on a sane logical size. Sized as a share of
-      // this device's own screen height (via _OverlayRootState.windowHeightScreenRatio — both
-      // files are part of the same library) rather than a fixed dp number, so the overlay
-      // takes up roughly the same proportion of the screen on a compact phone as it does on a
-      // large one, instead of reading relatively bigger on a small screen and relatively tiny
-      // on a big one. Read both before any `await` so neither is a stale BuildContext read.
-      final mediaQuery = MediaQuery.of(context);
-      final devicePixelRatio = mediaQuery.devicePixelRatio;
-      final windowHeightDp =
-          mediaQuery.size.height * _OverlayRootState.windowHeightScreenRatio;
-      final overlayHeightPx = (windowHeightDp * devicePixelRatio).round();
-      // OverlayService self-destructs shortly after creating its window if
-      // showOverlay() is called while an instance is already alive natively
-      // (e.g. one that survived a force-stop on some OEM skins) — always
-      // close first and let the destroy actually land before showing again.
-      if (await FlutterOverlayWindow.isActive()) {
-        await FlutterOverlayWindow.closeOverlay();
-        await Future.delayed(const Duration(milliseconds: 500));
-      }
-      await FlutterOverlayWindow.showOverlay(
-        height: overlayHeightPx,
-        alignment: OverlayAlignment.topCenter,
-        // Pin the start position explicitly rather than relying on the
-        // plugin's default (-statusBarHeight), which assumes top-anchored
-        // gravity and pushes a bottom-anchored overlay off-screen — see the
-        // note above for bottomCenter's failure mode. Offsetting y keeps the
-        // native window's touchable rectangle entirely below the status
-        // bar — sitting *behind* it (even if visually transparent there)
-        // let the system status-bar gesture area intercept touches meant
-        // for this card instead, including swallowing pinch/multi-touch
-        // gestures near the top row's buttons. MediaQuery.padding.top read
-        // from this context measured noticeably smaller than the real
-        // status bar on-device — confirmed via dumpsys that this status
-        // bar is 111px/~37dp tall, not the ~25dp the plugin's own
-        // DEFAULT_STATUS_BAR_HEIGHT_DP fallback assumes either — so this
-        // uses a fixed 40dp instead, clearing it with a small margin to
-        // spare for devices with an even taller one (punch-hole cameras).
-        startPosition: const OverlayPosition(0, 40),
-        enableDrag: true,
-        overlayTitle: 'sing-along',
-        overlayContent: '가사 오버레이가 실행 중입니다',
-      );
-      // The overlay engine takes a moment to start and register its message
-      // handler; resend whatever lyrics we already have once it's had time
-      // to come up, since any earlier shareData call would have been missed.
-      if (_lastLyricsPayload != null) {
-        await Future.delayed(const Duration(milliseconds: 800));
-        await FlutterOverlayWindow.shareData(_lastLyricsPayload);
-        final current = _nowPlaying;
-        if (current != null) {
-          await FlutterOverlayWindow.shareData({
-            'type': 'position',
-            'trackKey': current.trackKey,
-            'positionMs': current.positionMs,
-            'durationMs': current.durationMs,
-            'capturedAtMs': DateTime.now().millisecondsSinceEpoch,
-          });
-        }
-      }
-      // The overlay just came up — if fetching had been paused while neither it nor the app
-      // screen was visible, catch up on whatever's playing right now.
-      await _catchUpLyricsIfNeeded();
-    }
-    await _refreshStatus();
   }
 
   @override
@@ -872,10 +481,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                   status: _permissionStatus,
                   onRequestNotificationAccess: () async {
                     await NotificationBridge.openNotificationListenerSettings();
-                  },
-                  onRequestOverlayPermission: () async {
-                    await FlutterOverlayWindow.requestPermission();
-                    await _refreshStatus();
                   },
                 ),
                 // Tighter when the permission section above is already collapsed to its
@@ -962,15 +567,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                               ),
                             ),
                             const SizedBox(height: 24),
-                            if (_permissionStatus.overlayGranted)
+                            if (_nowPlaying != null)
                               MetalButton(
-                                icon: _overlayActive
-                                    ? Icons.close
-                                    : Icons.lyrics_outlined,
-                                label: _overlayActive ? '가사 닫기' : '가사 표시',
-                                onPressed: _toggleInFlight
-                                    ? null
-                                    : _toggleOverlay,
+                                icon: Icons.lyrics_outlined,
+                                label: '가사 보기',
+                                onPressed: _showLyricsForCurrentSong,
                               ),
                             const SizedBox(height: 20),
                           ],
@@ -1173,8 +774,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     );
   }
 
-  // Shown in place of "최근 들은 곡" whenever the search field has text — searches across the
-  // full saved-song index (not just the 4 most recently played) by title/artist substring.
+  // Shown in place of "최근 들은 곡" whenever the saved-songs search field has text — searches
+  // across the full saved-song index (not just the few most recently played) by title/artist
+  // substring.
   List<Widget> _buildSearchResultsSection(BuildContext context) {
     final results = _searchRecentSongs(_songSearchQuery);
     return [
@@ -1240,11 +842,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 }
 
-// A gentle cross-fade + scale instead of the default MaterialPageRoute slide-from-right —
-// the overlay and the full-screen page are separate Android windows (a system overlay vs.
-// this Activity), so there's no way to visually morph one into the other, but a fade reads
-// as a much softer handoff than a sharp directional slide. Navigator animates this the same
-// way in reverse on pop, so going back to the compact overlay gets the same treatment.
+// A gentle cross-fade + scale instead of the default MaterialPageRoute slide-from-right.
 PageRoute<T> _fadeThroughRoute<T>(Widget page) {
   return PageRouteBuilder<T>(
     transitionDuration: const Duration(milliseconds: 280),

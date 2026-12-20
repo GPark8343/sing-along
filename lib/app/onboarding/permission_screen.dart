@@ -1,77 +1,51 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_overlay_window/flutter_overlay_window.dart';
 
 import '../../core/platform/notification_bridge.dart';
 import '../theme/metal_theme.dart';
 
-/// Status of the two permissions this app needs that Android only grants through a
-/// system Settings screen, never a normal runtime dialog.
+/// Status of the one permission this app needs that Android only grants through a system
+/// Settings screen, never a normal runtime dialog.
 class PermissionStatus {
   final bool notificationAccessGranted;
-  final bool overlayGranted;
 
-  const PermissionStatus({
-    required this.notificationAccessGranted,
-    required this.overlayGranted,
-  });
+  const PermissionStatus({required this.notificationAccessGranted});
 
-  bool get allGranted => notificationAccessGranted && overlayGranted;
+  bool get allGranted => notificationAccessGranted;
 
   static Future<PermissionStatus> current() async {
-    final results = await Future.wait([
-      NotificationBridge.isNotificationAccessGranted(),
-      FlutterOverlayWindow.isPermissionGranted(),
-    ]);
-    return PermissionStatus(
-      notificationAccessGranted: results[0],
-      overlayGranted: results[1],
-    );
+    final granted = await NotificationBridge.isNotificationAccessGranted();
+    return PermissionStatus(notificationAccessGranted: granted);
   }
 }
 
-/// Two permission indicators ("Notification Access" / "Display over other apps"). Each one is
-/// a full card (status, description, a "Grant" button deep-linking to the relevant Settings
-/// screen) only while it still needs the user's action — the description text and button only
-/// matter during onboarding, so once granted it collapses to a single compact line, and once
-/// *both* are granted the whole thing collapses to one line total. Since this sits at the top
-/// of the home screen above the actually-useful "now playing"/"recent songs" content, and both
-/// permissions are normally granted once after setup and never touched again, the common case
-/// (already granted) is the one worth optimizing for. The caller is responsible for re-checking
-/// status on resume, since these are external Settings screens rather than blocking dialogs.
+/// A single permission indicator ("Notification Access") — a full card (status, description,
+/// a "Grant" button deep-linking to the relevant Settings screen) only while it still needs
+/// the user's action — the description text and button only matter during onboarding, so once
+/// granted it collapses to a single compact line. Since this sits at the top of the home
+/// screen above the actually-useful "now playing"/"recent songs" content, and the permission is
+/// normally granted once after setup and never touched again, the common case (already
+/// granted) is the one worth optimizing for. The caller is responsible for re-checking status
+/// on resume, since this is an external Settings screen rather than a blocking dialog.
 class PermissionOnboarding extends StatelessWidget {
   final PermissionStatus status;
   final VoidCallback onRequestNotificationAccess;
-  final VoidCallback onRequestOverlayPermission;
 
   const PermissionOnboarding({
     super.key,
     required this.status,
     required this.onRequestNotificationAccess,
-    required this.onRequestOverlayPermission,
   });
 
   @override
   Widget build(BuildContext context) {
     if (status.allGranted) {
-      return const _CompactGrantedRow(label: '알림 접근 · 오버레이 권한 모두 허용됨');
+      return const _CompactGrantedRow(label: '알림 접근 권한 허용됨');
     }
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        _PermissionRow(
-          title: '알림 접근 권한',
-          description: '재생 중인 곡 제목/아티스트를 감지하는 데 필요합니다 (마이크 미사용)',
-          granted: status.notificationAccessGranted,
-          onGrant: onRequestNotificationAccess,
-        ),
-        const SizedBox(height: 6),
-        _PermissionRow(
-          title: '다른 앱 위에 표시',
-          description: '가사 플로팅 창을 띄우는 데 필요합니다',
-          granted: status.overlayGranted,
-          onGrant: onRequestOverlayPermission,
-        ),
-      ],
+    return _PermissionRow(
+      title: '알림 접근 권한',
+      description: '재생 중인 곡 제목/아티스트를 감지하는 데 필요합니다 (마이크 미사용)',
+      granted: status.notificationAccessGranted,
+      onGrant: onRequestNotificationAccess,
     );
   }
 }
@@ -115,8 +89,6 @@ class _PermissionRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Already granted but its sibling still isn't — no longer actionable, so this doesn't
-    // need the description or a card at all, just enough to say "this one's done".
     if (granted) {
       return _CompactGrantedRow(label: title);
     }
