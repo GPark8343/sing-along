@@ -62,7 +62,14 @@ void main() {
   testWidgets('Home page renders permission onboarding', (WidgetTester tester) async {
     final lyricsBox = await Hive.openBox<CachedLyricsEntry>('widget_test_lyrics_cache');
     final recentSongsBox = await Hive.openBox<RecentSongEntry>('widget_test_recent_songs');
-    await tester.pumpWidget(SingAlongApp(boxes: HiveBoxes(lyrics: lyricsBox, recentSongs: recentSongsBox)));
+    final lyricsPageUrlsBox = await Hive.openBox<String>('widget_test_lyrics_page_urls');
+    await tester.pumpWidget(SingAlongApp(
+      boxes: HiveBoxes(
+        lyrics: lyricsBox,
+        recentSongs: recentSongsBox,
+        lyricsPageUrls: lyricsPageUrlsBox,
+      ),
+    ));
     await tester.pump();
 
     expect(find.text('sing-along'), findsOneWidget);

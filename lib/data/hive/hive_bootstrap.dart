@@ -6,12 +6,20 @@ import 'models/recent_song_entry.dart';
 
 const String lyricsBoxName = 'lyrics_cache_v1';
 const String recentSongsBoxName = 'recent_songs_v1';
+const String lyricsPageUrlBoxName = 'lyrics_page_url_v1';
 
 class HiveBoxes {
-  const HiveBoxes({required this.lyrics, required this.recentSongs});
+  const HiveBoxes({
+    required this.lyrics,
+    required this.recentSongs,
+    required this.lyricsPageUrls,
+  });
 
   final Box<CachedLyricsEntry> lyrics;
   final Box<RecentSongEntry> recentSongs;
+  // String, not a custom HiveType — see LyricsPageRepository for why a plain empty-string
+  // sentinel is enough here (no other fields worth modeling for a single cached URL).
+  final Box<String> lyricsPageUrls;
 }
 
 /// Initializes Hive and opens both boxes this app uses. Only the main engine
@@ -26,5 +34,10 @@ Future<HiveBoxes> initHive() async {
   }
   final lyrics = await Hive.openBox<CachedLyricsEntry>(lyricsBoxName);
   final recentSongs = await Hive.openBox<RecentSongEntry>(recentSongsBoxName);
-  return HiveBoxes(lyrics: lyrics, recentSongs: recentSongs);
+  final lyricsPageUrls = await Hive.openBox<String>(lyricsPageUrlBoxName);
+  return HiveBoxes(
+    lyrics: lyrics,
+    recentSongs: recentSongs,
+    lyricsPageUrls: lyricsPageUrls,
+  );
 }

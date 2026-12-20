@@ -2,8 +2,10 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
+import 'package:webview_flutter/webview_flutter.dart';
 
 import '../../core/platform/notification_bridge.dart';
+import '../../data/repositories/lyrics_page_repository.dart';
 import '../../data/repositories/lyrics_repository.dart';
 import '../../song_detection/now_playing_model.dart';
 import '../../song_detection/now_playing_watcher.dart';
@@ -19,6 +21,7 @@ class FullScreenLyricsPage extends StatefulWidget {
     super.key,
     required this.watcher,
     required this.lyricsRepository,
+    required this.lyricsPageRepository,
     required this.initialNowPlaying,
     required this.initialLines,
     this.initialIsUserPasted = false,
@@ -31,6 +34,11 @@ class FullScreenLyricsPage extends StatefulWidget {
 
   final NowPlayingWatcher watcher;
   final LyricsRepository lyricsRepository;
+  // Looks up (and caches) a webpage that already shows this song's original lyrics, Korean
+  // reading, and Korean translation together — preferred over the native list below when
+  // found, since a human-curated page often reads better than this app's own on-device
+  // pipeline. Falls back to the native view untouched whenever nothing is found.
+  final LyricsPageRepository lyricsPageRepository;
   final NowPlaying? initialNowPlaying;
   final List<LyricsLine> initialLines;
   final bool initialIsUserPasted;
@@ -88,6 +96,19 @@ class _FullScreenLyricsPageState extends State<FullScreenLyricsPage>
   bool _userDragging = false;
   StreamSubscription<NowPlaying?>? _positionSub;
   StreamSubscription<NowPlaying?>? _trackChangeSub;
+  // Set once the webpage lookup for the *current* track resolves to a real URL — null while
+  // still searching (or if nothing was found), in which case the native list below is what
+  // shows. A fresh WebViewController per URL, not reused across songs, since there's no need
+  // to carry over one page's navigation history into an unrelated song's page.
+  String? _webpageUrl;
+  WebViewController? _webViewController;
+  // Safety valve for when Claude's pick turns out to be a bad match — flips the display back
+  // to the native list without losing the webpage lookup (toggling again returns to it).
+  bool _preferNativeView = false;
+  // Guards against a slower lookup for a *previous* song landing after a newer track change
+  // already started a different lookup — compared against _currentTrackKey when it resolves,
+  // the same staleness-check pattern _onTrackChanged's own LRCLIB fetch already uses below.
+  String? _webpageLookupTrackKey;
 
   // Checked across every line, not just the first — an otherwise-fully-timed LRCLIB submission
   // occasionally has an untimed leading line (a credit, an intro tag), which made this whole
@@ -100,8 +121,10 @@ class _FullScreenLyricsPageState extends State<FullScreenLyricsPage>
   // marquee's width calculation (which can't rely on AppBar handing it a bounded constraint
   // — see _MarqueeText's own comment) stays accurate instead of assuming a fixed icon count.
   int get _appBarActionCount {
-    if (_lines.isEmpty) return 0;
-    return 1 + // sync/tooltip icon, always shown
+    final webpageToggle = _webpageUrl != null ? 1 : 0;
+    if (_lines.isEmpty) return webpageToggle;
+    return webpageToggle +
+        1 + // sync/tooltip icon, always shown
         (_showPasteForm ? 0 : 1) + // edit icon, hidden while already editing
         (_isUserPasted ? 1 : 0); // refresh icon, only for a paste-in
   }
@@ -118,6 +141,31 @@ class _FullScreenLyricsPageState extends State<FullScreenLyricsPage>
     _syncOffsetMs = widget.initialSyncOffsetMs;
     _positionSub = widget.watcher.positionStream.listen(_onPosition);
     _trackChangeSub = widget.watcher.trackChanges.listen(_onTrackChanged);
+    final initial = widget.initialNowPlaying;
+    if (initial != null) _lookupWebpage(initial);
+  }
+
+  Future<void> _lookupWebpage(NowPlaying nowPlaying) async {
+    final trackKey = nowPlaying.trackKey;
+    _webpageLookupTrackKey = trackKey;
+    final url = await widget.lyricsPageRepository.findLyricsPageUrl(
+      title: nowPlaying.title,
+      artist: nowPlaying.artist ?? '',
+    );
+    // Superseded by a newer track change while this was in flight — drop it rather than
+    // showing a previous song's page (or overwriting a newer lookup's own result).
+    if (!mounted || _webpageLookupTrackKey != trackKey) return;
+    if (url == null) {
+      setState(() => _webpageUrl = null);
+      return;
+    }
+    final controller = WebViewController()
+      ..setJavaScriptMode(JavaScriptMode.unrestricted)
+      ..loadRequest(Uri.parse(url));
+    setState(() {
+      _webpageUrl = url;
+      _webViewController = controller;
+    });
   }
 
   @override
@@ -318,8 +366,12 @@ class _FullScreenLyricsPageState extends State<FullScreenLyricsPage>
         _syncManuallyDisabled =
             false; // a sync-off choice belonged to the last song, not this one
         _syncOffsetMs = 0; // ditto for a timing correction
+        _webpageUrl = null; // ditto — the last song's found page isn't this song's
+        _webViewController = null;
+        _preferNativeView = false;
       });
     }
+    unawaited(_lookupWebpage(nowPlaying));
     final result = await widget.lyricsRepository.getLyrics(
       title: nowPlaying.title,
       artist: nowPlaying.artist ?? '',
@@ -438,6 +490,18 @@ class _FullScreenLyricsPageState extends State<FullScreenLyricsPage>
             reservedWidth: 56 + _appBarActionCount * 48 + 20,
           ),
           actions: [
+            if (_webpageUrl != null)
+              IconButton(
+                tooltip: _preferNativeView
+                    ? '찾은 가사 페이지 보기'
+                    : '이 앱 가사로 보기 (웹페이지가 잘못됐나요?)',
+                icon: Icon(
+                  _preferNativeView ? Icons.public : Icons.article_outlined,
+                  color: Colors.white70,
+                ),
+                onPressed: () =>
+                    setState(() => _preferNativeView = !_preferNativeView),
+              ),
             if (_lines.isNotEmpty) ...[
               if (_hasSyncData)
                 // Real sync data exists for this song — tappable, so a match that looks right
@@ -468,7 +532,12 @@ class _FullScreenLyricsPageState extends State<FullScreenLyricsPage>
                 IconButton(
                   tooltip: '가사가 틀렸나요? 직접 입력',
                   icon: const Icon(Icons.edit_note, color: Colors.white70),
-                  onPressed: () => setState(() => _showPasteForm = true),
+                  // Also switches off the webpage view (if it's showing) — otherwise the form
+                  // this just opened would be invisible behind it, see the ternary in build().
+                  onPressed: () => setState(() {
+                    _showPasteForm = true;
+                    _preferNativeView = true;
+                  }),
                 ),
               if (_isUserPasted)
                 // Kept visible even while the paste form is open, same reasoning as the sync
@@ -501,7 +570,9 @@ class _FullScreenLyricsPageState extends State<FullScreenLyricsPage>
           ),
           child: SafeArea(
             top: false,
-            child: _loadingLyrics
+            child: (_webpageUrl != null && !_preferNativeView)
+                ? WebViewWidget(controller: _webViewController!)
+                : _loadingLyrics
                 ? const Center(
                     child: Text(
                       '가사 불러오는 중...',

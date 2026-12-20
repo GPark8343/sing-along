@@ -12,8 +12,10 @@ import 'app/settings/translation_settings_page.dart';
 import 'app/theme/metal_theme.dart';
 import 'core/platform/notification_bridge.dart';
 import 'core/text/title_normalizer.dart';
+import 'data/api/claude_lyrics_search_client.dart';
 import 'data/hive/hive_bootstrap.dart';
 import 'data/hive/models/recent_song_entry.dart';
+import 'data/repositories/lyrics_page_repository.dart';
 import 'data/repositories/lyrics_repository.dart';
 import 'song_detection/now_playing_model.dart';
 import 'song_detection/now_playing_watcher.dart';
@@ -25,6 +27,12 @@ import 'song_detection/now_playing_watcher.dart';
 // library silently fails to resolve ("Could not resolve main entrypoint
 // function") even though the function itself compiles fine.
 part 'overlay_main.dart';
+
+// Read from env.local.json via --dart-define-from-file — never a build-time constant checked
+// into source. Empty when not supplied, which LyricsPageRepository/ClaudeLyricsSearchClient
+// both treat as "feature unavailable" rather than erroring, so a build without this define
+// still works, just without the webpage-lookup tier.
+const String _anthropicApiKey = String.fromEnvironment('ANTHROPIC_API_KEY');
 
 // Distinguishes the "full" build (Play Store default — ships the optional DeepL-key settings
 // screen) from a "lite" build produced with `--dart-define=ENABLE_CUSTOM_TRANSLATION_KEY=false`,
@@ -95,6 +103,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   late final NowPlayingWatcher _watcher;
   late final LyricsRepository _lyricsRepository = LyricsRepository(
     cacheBox: widget.boxes.lyrics,
+  );
+  late final LyricsPageRepository _lyricsPageRepository = LyricsPageRepository(
+    cacheBox: widget.boxes.lyricsPageUrls,
+    searchClient: _anthropicApiKey.isEmpty
+        ? null
+        : ClaudeLyricsSearchClient(apiKey: _anthropicApiKey),
   );
   StreamSubscription<NowPlaying?>? _positionSubscription;
   StreamSubscription<NowPlaying?>? _trackChangeSubscription;
@@ -249,6 +263,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             FullScreenLyricsPage(
               watcher: _watcher,
               lyricsRepository: _lyricsRepository,
+              lyricsPageRepository: _lyricsPageRepository,
               initialNowPlaying: _nowPlaying,
               initialLines: _currentLyrics,
               initialIsUserPasted: _currentLyricsIsUserPasted,
