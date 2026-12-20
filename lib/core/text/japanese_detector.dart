@@ -28,13 +28,27 @@ class JapaneseDetector {
   // prepositions like Portuguese "no"/"da" collide with genuine romaji particles ("no" as in
   // の, "da" as in だ), so this is checked first as a hard veto rather than folded into the
   // scoring — any of these characters is proof by itself that the text isn't romaji.
-  static final RegExp _romanceDiacritics = RegExp('[àáâãäçèéêëìíîïñòóôõöùúûüýÀÁÂÃÄÇÈÉÊËÌÍÎÏÑÒÓÔÕÖÙÚÛÜÝ]');
+  static final RegExp _romanceDiacritics = RegExp(
+    '[àáâãäçèéêëìíîïñòóôõöùúûüýÀÁÂÃÄÇÈÉÊËÌÍÎÏÑÒÓÔÕÖÙÚÛÜÝ]',
+  );
 
   // Function words/particles that show up constantly in romanized Japanese but are
   // essentially never standalone English words on their own — "wo" in particular is
   // basically exclusive to romaji (the を particle), not a real English word.
   static const Set<String> _romajiFunctionWords = {
-    'wo', 'wa', 'ga', 'no', 'ni', 'desu', 'masu', 'kara', 'made', 'yo', 'ne', 'da', 'ka',
+    'wo',
+    'wa',
+    'ga',
+    'no',
+    'ni',
+    'desu',
+    'masu',
+    'kara',
+    'made',
+    'yo',
+    'ne',
+    'da',
+    'ka',
   };
 
   /// Heuristic for text that's romanized (romaji) Japanese rather than English or another

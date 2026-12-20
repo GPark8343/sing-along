@@ -316,7 +316,10 @@ class LyricsRepository {
     final deepLKey = await TranslationKeyStorage.getDeepLKey();
     List<String>? deepLTranslations;
     if (deepLKey != null) {
-      deepLTranslations = await _deepLClient.translateLines(originalTexts, deepLKey);
+      deepLTranslations = await _deepLClient.translateLines(
+        originalTexts,
+        deepLKey,
+      );
     }
 
     if (deepLTranslations != null) {
@@ -348,8 +351,8 @@ class LyricsRepository {
         for (var i = 0; i < originalTexts.length; i++)
           if (!skipTranslation.contains(i)) i,
       ];
-      final germanEnglishSplit =
-          await _translationClient.classifyGermanVsEnglish(remainingIndices, originalTexts);
+      final germanEnglishSplit = await _translationClient
+          .classifyGermanVsEnglish(remainingIndices, originalTexts);
       final germanIndices = germanEnglishSplit.german;
       final englishIndices = germanEnglishSplit.english;
 

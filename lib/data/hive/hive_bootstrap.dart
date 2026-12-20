@@ -14,11 +14,7 @@ class HiveBoxes {
   final Box<RecentSongEntry> recentSongs;
 }
 
-/// Initializes Hive and opens both boxes this app uses. Only the main engine
-/// touches Hive — the overlay isolate never reads or writes it directly,
-/// it only ever receives already-resolved lyrics via shareData from the
-/// main engine — so there's no dual-isolate box-access story to manage
-/// here, unlike a design where the overlay reads the box itself.
+/// Initializes Hive and opens both boxes this app uses.
 Future<HiveBoxes> initHive() async {
   await Hive.initFlutter();
   if (!Hive.isAdapterRegistered(0)) {

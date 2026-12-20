@@ -21,8 +21,9 @@ class SpanishHangul {
     return buffer.toString();
   }
 
-  static List<String> transliterateLines(List<String> lines) =>
-      [for (final line in lines) transliterateLine(line)];
+  static List<String> transliterateLines(List<String> lines) => [
+    for (final line in lines) transliterateLine(line),
+  ];
 
   static String _transliterateWord(String word) {
     final raws = _tokenize(word);
@@ -33,10 +34,79 @@ class SpanishHangul {
 
 // ---- Hangul jamo tables + composition ----
 
-const List<String> _leads = ['ㄱ', 'ㄲ', 'ㄴ', 'ㄷ', 'ㄸ', 'ㄹ', 'ㅁ', 'ㅂ', 'ㅃ', 'ㅅ', 'ㅆ', 'ㅇ', 'ㅈ', 'ㅉ', 'ㅊ', 'ㅋ', 'ㅌ', 'ㅍ', 'ㅎ'];
-const List<String> _vowels = ['ㅏ', 'ㅐ', 'ㅑ', 'ㅒ', 'ㅓ', 'ㅔ', 'ㅕ', 'ㅖ', 'ㅗ', 'ㅘ', 'ㅙ', 'ㅚ', 'ㅛ', 'ㅜ', 'ㅝ', 'ㅞ', 'ㅟ', 'ㅠ', 'ㅡ', 'ㅢ', 'ㅣ'];
+const List<String> _leads = [
+  'ㄱ',
+  'ㄲ',
+  'ㄴ',
+  'ㄷ',
+  'ㄸ',
+  'ㄹ',
+  'ㅁ',
+  'ㅂ',
+  'ㅃ',
+  'ㅅ',
+  'ㅆ',
+  'ㅇ',
+  'ㅈ',
+  'ㅉ',
+  'ㅊ',
+  'ㅋ',
+  'ㅌ',
+  'ㅍ',
+  'ㅎ',
+];
+const List<String> _vowels = [
+  'ㅏ',
+  'ㅐ',
+  'ㅑ',
+  'ㅒ',
+  'ㅓ',
+  'ㅔ',
+  'ㅕ',
+  'ㅖ',
+  'ㅗ',
+  'ㅘ',
+  'ㅙ',
+  'ㅚ',
+  'ㅛ',
+  'ㅜ',
+  'ㅝ',
+  'ㅞ',
+  'ㅟ',
+  'ㅠ',
+  'ㅡ',
+  'ㅢ',
+  'ㅣ',
+];
 const List<String?> _finals = [
-  null, 'ㄱ', 'ㄲ', 'ㄳ', 'ㄴ', 'ㄵ', 'ㄶ', 'ㄷ', 'ㄹ', 'ㄺ', 'ㄻ', 'ㄼ', 'ㄽ', 'ㄾ', 'ㄿ', 'ㅀ', 'ㅁ', 'ㅂ', 'ㅄ', 'ㅅ', 'ㅆ', 'ㅇ', 'ㅈ', 'ㅊ', 'ㅋ', 'ㅌ', 'ㅍ', 'ㅎ',
+  null,
+  'ㄱ',
+  'ㄲ',
+  'ㄳ',
+  'ㄴ',
+  'ㄵ',
+  'ㄶ',
+  'ㄷ',
+  'ㄹ',
+  'ㄺ',
+  'ㄻ',
+  'ㄼ',
+  'ㄽ',
+  'ㄾ',
+  'ㄿ',
+  'ㅀ',
+  'ㅁ',
+  'ㅂ',
+  'ㅄ',
+  'ㅅ',
+  'ㅆ',
+  'ㅇ',
+  'ㅈ',
+  'ㅊ',
+  'ㅋ',
+  'ㅌ',
+  'ㅍ',
+  'ㅎ',
 ];
 
 String _compose(String? lead, String vowel, String? finalJamo) {
@@ -44,7 +114,9 @@ String _compose(String? lead, String vowel, String? finalJamo) {
   final vowelIdx = _vowels.indexOf(vowel);
   final finalIdx = finalJamo == null ? 0 : _finals.indexOf(finalJamo);
   if (leadIdx < 0 || vowelIdx < 0 || finalIdx < 0) return '';
-  return String.fromCharCode(0xAC00 + (leadIdx * 21 + vowelIdx) * 28 + finalIdx);
+  return String.fromCharCode(
+    0xAC00 + (leadIdx * 21 + vowelIdx) * 28 + finalIdx,
+  );
 }
 
 String _withCoda(String syllable, String batchimJamo) {
@@ -56,8 +128,10 @@ String _withCoda(String syllable, String batchimJamo) {
 
 class _ConsonantInfo {
   final String? lead; // null = silent onset (ㅇ)
-  final bool forcesGlide; // ñ/y/ll/w pull the following vowel into a glide medial
-  final String? batchim; // eligible coda jamo, or null if this sound always spills into its own 으-syllable
+  final bool
+  forcesGlide; // ñ/y/ll/w pull the following vowel into a glide medial
+  final String?
+  batchim; // eligible coda jamo, or null if this sound always spills into its own 으-syllable
   const _ConsonantInfo(this.lead, {this.forcesGlide = false, this.batchim});
 }
 
@@ -81,14 +155,34 @@ const Map<String, _ConsonantInfo> _consonants = {
   'w': _ConsonantInfo(null, forcesGlide: true),
 };
 
-const Map<String, String> _plainVowel = {'a': 'ㅏ', 'e': 'ㅔ', 'i': 'ㅣ', 'o': 'ㅗ', 'u': 'ㅜ'};
+const Map<String, String> _plainVowel = {
+  'a': 'ㅏ',
+  'e': 'ㅔ',
+  'i': 'ㅣ',
+  'o': 'ㅗ',
+  'u': 'ㅜ',
+};
 // weak 'i' + another vowel -> y-glide medial
-const Map<String, String> _yGlideTable = {'a': 'ㅑ', 'e': 'ㅖ', 'i': 'ㅣ', 'o': 'ㅛ', 'u': 'ㅠ'};
+const Map<String, String> _yGlideTable = {
+  'a': 'ㅑ',
+  'e': 'ㅖ',
+  'i': 'ㅣ',
+  'o': 'ㅛ',
+  'u': 'ㅠ',
+};
 // weak 'u' + another vowel -> w-glide medial
-const Map<String, String> _wGlideTable = {'a': 'ㅘ', 'e': 'ㅞ', 'i': 'ㅟ', 'o': 'ㅝ', 'u': 'ㅜ'};
+const Map<String, String> _wGlideTable = {
+  'a': 'ㅘ',
+  'e': 'ㅞ',
+  'i': 'ㅟ',
+  'o': 'ㅝ',
+  'u': 'ㅜ',
+};
 
 String _glideJamoForLetter(String weakLetter, String otherLetter) =>
-    (weakLetter == 'i' ? _yGlideTable : _wGlideTable)[otherLetter] ?? _plainVowel[otherLetter] ?? 'ㅡ';
+    (weakLetter == 'i' ? _yGlideTable : _wGlideTable)[otherLetter] ??
+    _plainVowel[otherLetter] ??
+    'ㅡ';
 
 // ---- Tokenization: word -> consonant-sound / vowel-letter stream ----
 
@@ -105,20 +199,36 @@ class _RawVowel extends _Raw {
 }
 
 const Map<String, String> _accentStrip = {
-  'á': 'a', 'à': 'a', 'â': 'a', 'ä': 'a',
-  'é': 'e', 'è': 'e', 'ê': 'e', 'ë': 'e',
-  'í': 'i', 'ì': 'i', 'î': 'i', 'ï': 'i',
-  'ó': 'o', 'ò': 'o', 'ô': 'o',
-  'ú': 'u', 'ù': 'u', 'û': 'u',
+  'á': 'a',
+  'à': 'a',
+  'â': 'a',
+  'ä': 'a',
+  'é': 'e',
+  'è': 'e',
+  'ê': 'e',
+  'ë': 'e',
+  'í': 'i',
+  'ì': 'i',
+  'î': 'i',
+  'ï': 'i',
+  'ó': 'o',
+  'ò': 'o',
+  'ô': 'o',
+  'ú': 'u',
+  'ù': 'u',
+  'û': 'u',
 };
 
-bool _isVowelLetter(String c) => c == 'a' || c == 'e' || c == 'i' || c == 'o' || c == 'u';
+bool _isVowelLetter(String c) =>
+    c == 'a' || c == 'e' || c == 'i' || c == 'o' || c == 'u';
 
 List<_Raw> _tokenize(String word) {
   final lower = word.toLowerCase();
   // Normalize accented vowels to their base letter (stress doesn't change
   // pronunciation quality for our purposes) while keeping ü/ñ distinct.
-  final chars = [for (var i = 0; i < lower.length; i++) _accentStrip[lower[i]] ?? lower[i]];
+  final chars = [
+    for (var i = 0; i < lower.length; i++) _accentStrip[lower[i]] ?? lower[i],
+  ];
 
   final raws = <_Raw>[];
   var i = 0;
@@ -340,7 +450,10 @@ String _assemble(List<Object> elems) {
       final info = _consonants[pending[0]]!;
       onsetLead = info.lead;
       if (info.forcesGlide && nucleus.canGlideShift) {
-        vowelJamo = _glideJamoForLetter(pending[0] == 'w' ? 'u' : 'i', nucleus.vowelLetter);
+        vowelJamo = _glideJamoForLetter(
+          pending[0] == 'w' ? 'u' : 'i',
+          nucleus.vowelLetter,
+        );
       }
     } else {
       final first = pending.first;
@@ -352,7 +465,8 @@ String _assemble(List<Object> elems) {
       // no 2-consonant onset, so the liquid is doubled — once as the
       // filler syllable's coda, once as the real onset of the vowel that
       // follows (matches established convention, e.g. English "flag" -> 플래그).
-      final isLiquidCluster = middle.isEmpty && (lastKey == 'l' || lastKey == 'r');
+      final isLiquidCluster =
+          middle.isEmpty && (lastKey == 'l' || lastKey == 'r');
       if (isLiquidCluster) {
         syllables.add(_compose(firstInfo.lead, 'ㅡ', 'ㄹ'));
       } else if (firstInfo.batchim != null && syllables.isNotEmpty) {
@@ -360,7 +474,8 @@ String _assemble(List<Object> elems) {
         if (first == 'n') {
           // Spanish 'n' assimilates in place to a following consonant:
           // velar (g/k/c/qu) -> ㅇ, labial (p/b/f/m) -> ㅁ, else stays ㄴ.
-          final nextLead = _consonants[middle.isNotEmpty ? middle.first : lastKey]!.lead;
+          final nextLead =
+              _consonants[middle.isNotEmpty ? middle.first : lastKey]!.lead;
           if (nextLead == 'ㄱ' || nextLead == 'ㅋ') {
             coda = 'ㅇ';
           } else if (nextLead == 'ㅂ' || nextLead == 'ㅍ' || nextLead == 'ㅁ') {
@@ -378,7 +493,10 @@ String _assemble(List<Object> elems) {
       final lastInfo = _consonants[lastKey]!;
       onsetLead = lastInfo.lead;
       if (lastInfo.forcesGlide && nucleus.canGlideShift) {
-        vowelJamo = _glideJamoForLetter(lastKey == 'w' ? 'u' : 'i', nucleus.vowelLetter);
+        vowelJamo = _glideJamoForLetter(
+          lastKey == 'w' ? 'u' : 'i',
+          nucleus.vowelLetter,
+        );
       }
     }
     pending.clear();
@@ -397,7 +515,10 @@ String _assemble(List<Object> elems) {
     if (pending.length == 1) {
       final info = _consonants[pending[0]]!;
       if (info.batchim != null && syllables.isNotEmpty) {
-        syllables[syllables.length - 1] = _withCoda(syllables.last, info.batchim!);
+        syllables[syllables.length - 1] = _withCoda(
+          syllables.last,
+          info.batchim!,
+        );
       } else {
         syllables.add(_compose(info.lead, 'ㅡ', null));
       }

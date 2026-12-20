@@ -12,7 +12,9 @@ class LyricLineData {
 class LrcParser {
   LrcParser._();
 
-  static final RegExp _lrcLine = RegExp(r'^\[(\d{2}):(\d{2})[.:](\d{2,3})\]\s*(.*)$');
+  static final RegExp _lrcLine = RegExp(
+    r'^\[(\d{2}):(\d{2})[.:](\d{2,3})\]\s*(.*)$',
+  );
 
   static List<LyricLineData> parse(String? plainLyrics, String? syncedLyrics) {
     if (syncedLyrics != null && syncedLyrics.trim().isNotEmpty) {
@@ -25,8 +27,12 @@ class LrcParser {
         final minutes = int.parse(match.group(1)!);
         final seconds = int.parse(match.group(2)!);
         final fraction = match.group(3)!;
-        final millis = fraction.length == 2 ? int.parse(fraction) * 10 : int.parse(fraction);
-        lines.add(LyricLineData(minutes * 60000 + seconds * 1000 + millis, text));
+        final millis = fraction.length == 2
+            ? int.parse(fraction) * 10
+            : int.parse(fraction);
+        lines.add(
+          LyricLineData(minutes * 60000 + seconds * 1000 + millis, text),
+        );
       }
       if (lines.isNotEmpty) return lines;
     }

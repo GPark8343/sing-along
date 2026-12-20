@@ -8,7 +8,8 @@ import '../../core/text/title_normalizer.dart';
 /// needed for this leg of the pipeline (unlike the Gemini translation step later).
 class LrclibLyrics {
   final String? plainLyrics;
-  final String? syncedLyrics; // LRC text: "[mm:ss.xx] line" per line, when available
+  final String?
+  syncedLyrics; // LRC text: "[mm:ss.xx] line" per line, when available
   final bool instrumental;
 
   const LrclibLyrics({
@@ -19,17 +20,22 @@ class LrclibLyrics {
 
   bool get hasSyncedLyrics => syncedLyrics?.trim().isNotEmpty ?? false;
 
-  bool get hasLyrics => !instrumental && (hasSyncedLyrics || (plainLyrics?.trim().isNotEmpty ?? false));
+  bool get hasLyrics =>
+      !instrumental &&
+      (hasSyncedLyrics || (plainLyrics?.trim().isNotEmpty ?? false));
 }
 
 class LrclibClient {
   LrclibClient({Dio? dio})
-      : _dio = dio ??
-            Dio(BaseOptions(
+    : _dio =
+          dio ??
+          Dio(
+            BaseOptions(
               baseUrl: 'https://lrclib.net/api',
               connectTimeout: const Duration(seconds: 8),
               receiveTimeout: const Duration(seconds: 8),
-            ));
+            ),
+          );
 
   final Dio _dio;
 
@@ -45,7 +51,12 @@ class LrclibClient {
     int? durationSeconds,
     String? featuredArtist,
   }) async {
-    final result = await _fetchLyricsOnce(trackName, artistName, durationSeconds, featuredArtist);
+    final result = await _fetchLyricsOnce(
+      trackName,
+      artistName,
+      durationSeconds,
+      featuredArtist,
+    );
     if (result != null) return result;
     // Some Korean media apps substitute the title and/or artist with its Hangul *phonetic
     // reading* for a Korean audience instead of the original spelling — "아도" for "Ado",
@@ -58,7 +69,8 @@ class LrclibClient {
     // the original attempt — each attempt already fires several requests of its own, and
     // running two full copies at once was found to overwhelm a real mobile connection
     // (everything started timing out) rather than actually finishing faster.
-    final hasHangul = HangulRomanizer.containsHangul(trackName) ||
+    final hasHangul =
+        HangulRomanizer.containsHangul(trackName) ||
         HangulRomanizer.containsHangul(artistName);
     if (!hasHangul) return null;
     return _fetchLyricsOnce(
@@ -80,11 +92,20 @@ class LrclibClient {
     // request on a real mobile connection, not milliseconds) makes serializing them a bad
     // trade on every miss, which is the common case (a notification's title/artist rarely
     // matches LRCLIB's own fields closely enough for /get to hit at all).
-    final exactFuture = _getExactWithAlias(trackName, artistName, durationSeconds);
+    final exactFuture = _getExactWithAlias(
+      trackName,
+      artistName,
+      durationSeconds,
+    );
 
     final candidates = _titleCandidates(trackName, artistName);
-    final searchFuture =
-        _searchExact(candidates, trackName, artistName, durationSeconds, featuredArtist);
+    final searchFuture = _searchExact(
+      candidates,
+      trackName,
+      artistName,
+      durationSeconds,
+      featuredArtist,
+    );
 
     // Both requests started above and are already in flight — but only /get is *awaited*
     // here. When it comes back with a synced hit, that's the best possible answer and there's
@@ -124,7 +145,8 @@ class LrclibClient {
     // (LRCLIB's /search never surfaces a kanji-credited submission for a romaji artist query).
     final searchResults = await Future.wait([
       for (final candidate in candidates) _search(candidate, artistName),
-      for (final alias in aliases) for (final candidate in candidates) _search(candidate, alias),
+      for (final alias in aliases)
+        for (final candidate in candidates) _search(candidate, alias),
     ]);
     for (var i = 0; i < searchResults.length; i++) {
       final candidate = candidates[i % candidates.length];
@@ -135,20 +157,28 @@ class LrclibClient {
       if (normalizedCandidate.isEmpty) continue;
       final results = searchResults[i];
       for (final entry in results) {
-        final entryTitle = ((entry['trackName'] as String?) ?? '').trim().toLowerCase();
+        final entryTitle = ((entry['trackName'] as String?) ?? '')
+            .trim()
+            .toLowerCase();
         if (!_isTitleVariantOf(normalizedCandidate, entryTitle)) continue;
         final entryArtist = (entry['artistName'] as String?) ?? '';
         // A known alias counts as a match outright — comparing "米津玄師" against a query of
         // "Kenshi Yonezu" via plain string/token similarity scores close to zero despite being
         // the same artist, so _artistSimilarity alone would reject every one of these.
-        final artistOk = _artistMatches(artistName.trim().toLowerCase(), entryArtist.trim().toLowerCase()) ||
+        final artistOk =
+            _artistMatches(
+              artistName.trim().toLowerCase(),
+              entryArtist.trim().toLowerCase(),
+            ) ||
             _artistSimilarity(artistName, entryArtist) >= 0.7;
         if (!artistOk) continue;
         if (_isRomanizedMismatch(entry, trackName, artistName)) continue;
         if (_isContaminatedSubmission(entry)) continue;
         // Among ties, prefer whichever title is closest to the query (shortest match) —
         // e.g. an "-Acoustic Version-" over an "-Orchestral Arrangement, Live at Budokan-".
-        final bestTitle = best == null ? null : ((best['trackName'] as String?) ?? '').trim().toLowerCase();
+        final bestTitle = best == null
+            ? null
+            : ((best['trackName'] as String?) ?? '').trim().toLowerCase();
         if (best == null || entryTitle.length < (bestTitle?.length ?? 0)) {
           best = entry;
         }
@@ -162,8 +192,10 @@ class LrclibClient {
   // for query "leo", but "leon" doesn't, and neither does an unrelated title that merely
   // contains the query as a substring in the middle.
   bool _isTitleVariantOf(String queryTitle, String candidateTitle) {
-    if (candidateTitle.isEmpty || !candidateTitle.startsWith(queryTitle)) return false;
-    if (candidateTitle.length == queryTitle.length) return false; // identical — not a "variant"
+    if (candidateTitle.isEmpty || !candidateTitle.startsWith(queryTitle))
+      return false;
+    if (candidateTitle.length == queryTitle.length)
+      return false; // identical — not a "variant"
     final nextChar = candidateTitle[queryTitle.length];
     return !RegExp(r'[a-z0-9]').hasMatch(nextChar);
   }
@@ -180,7 +212,8 @@ class LrclibClient {
     for (final part in trackName.split(_titleSplitPattern)) {
       final trimmed = part.trim();
       if (trimmed.isEmpty || candidates.contains(trimmed)) continue;
-      if (artistName.isNotEmpty && _similarity(trimmed, artistName) > 0.8) continue;
+      if (artistName.isNotEmpty && _similarity(trimmed, artistName) > 0.8)
+        continue;
       candidates.add(trimmed);
     }
     return candidates;
@@ -219,7 +252,6 @@ class LrclibClient {
     ['사키야마 소시', 'Sakiyama Soshi', '崎山蒼志'],
     ['카미야마 요', 'Kamiyama Yo', '神山羊'],
     ['카프', 'Kaf', '花譜'], // VTuber (KAMITSUBAKI STUDIO)
-
     // 유명 가수 및 밴드 (singers & bands)
     ['아이묭', 'Aimyon', 'あいみょん'],
     ['아도', 'Ado', 'アド'],
@@ -430,7 +462,12 @@ class LrclibClient {
     ['크리피 넛츠', 'Creepy Nuts', 'クリーピーナッツ'],
     ['오모이노타케', 'Omoinotake', 'オモイノタケ'],
     ['타니 유우키', 'Tani Yuuki', 'タニユウキ'],
-    ['아타라시이 각코! (새로운 학교의 리더즈)', 'Atarashii Gakko!', '新しい学校のリーダーズ', 'あたらしいがっこうのリーダーズ'],
+    [
+      '아타라시이 각코! (새로운 학교의 리더즈)',
+      'Atarashii Gakko!',
+      '新しい学校のリーダーズ',
+      'あたらしいがっこうのリーダーズ',
+    ],
     ['스미카', 'sumika', 'スミカ'],
     ['다오코', 'Daoko', 'ダオコ'],
 
@@ -471,7 +508,12 @@ class LrclibClient {
 
     // 댄스 & 보컬 그룹 (dance & vocal groups)
     ['에그자일', 'EXILE', 'エグザイル'],
-    ['산다이메 제이 소울 브라더스', 'Sandaime J SOUL BROTHERS', '三代目 J SOUL BROTHERS', 'さんだいめジェイ・ソウル・ブラザーズ'],
+    [
+      '산다이메 제이 소울 브라더스',
+      'Sandaime J SOUL BROTHERS',
+      '三代目 J SOUL BROTHERS',
+      'さんだいめジェイ・ソウル・ブラザーズ',
+    ],
     ['비퍼스트', 'BE:FIRST', 'ビーファースト'],
     ['미우라 다이치', 'Daichi Miura', '三浦大知', 'みうらだいち'],
 
@@ -537,7 +579,12 @@ class LrclibClient {
 
     // 글로벌 애니메이션 타이업 및 하드 록/밴드 트렌드 리더
     ['여왕벌', 'Ziyoou-vachi / Queen Bee', '女王蜂', 'じょおうばち'],
-    ['TK from 린토시테시구레', 'TK from Ling tosite sigure', 'TK from 凛として時雨', 'ティーケー・フロム・りんとしてしぐれ'],
+    [
+      'TK from 린토시테시구레',
+      'TK from Ling tosite sigure',
+      'TK from 凛として時雨',
+      'ティーケー・フロム・りんとしてしぐれ',
+    ],
     ['밀레니엄 퍼레이드', 'millennium parade', 'ミレニアムパレード'],
     ['버나웃 신드롬즈', 'BURNOUT SYNDROMES', 'バーンアウト・シンドロームズ'],
     ['콜드레인', 'coldrain', 'コールドレイン'],
@@ -566,7 +613,6 @@ class LrclibClient {
     ['하치오지 P', 'Hachioji P', '八王子P', 'はちおうじピー'],
     ['스리이', 'surii', 'すりぃ'],
     ['아야세', 'Ayase', 'アヤセ'], // YOASOBI의 프로듀서 본인 명의
-
     // 버추얼 아티스트 및 추가 버튜버 (홀로라이브, 카미츠바키 스튜디오, 1세대 등)
     ['키즈나 아이', 'Kizuna AI', 'キズナアイ'],
     ['리메', 'RIM', '理芽', 'りめ'],
@@ -662,7 +708,12 @@ class LrclibClient {
     ['안리 (Anly)', 'Anly', 'アンリ'],
     ['시유이', 'Shiyui', 'シユイ'],
     ['렌', 'ReN', 'レン'],
-    ['카미와 사이코로오 후라나이 (신은 주사위를 던지지 않는다)', 'Kami wa Saikoro wo Furanai', '神はサイコロを振らない', 'かみはサイコロをふらない'],
+    [
+      '카미와 사이코로오 후라나이 (신은 주사위를 던지지 않는다)',
+      'Kami wa Saikoro wo Furanai',
+      '神はサイコロを振らない',
+      'かみはサイコロをふらない',
+    ],
     ['칸카쿠 피에로', 'Kankaku Piero', '感覚ピエロ', 'かんかくピエロ'],
     ['사죠노하나', 'sajou no hana', 'サジョウノハナ'],
 
@@ -698,7 +749,6 @@ class LrclibClient {
     ['모모이로 클로버 Z', 'Momoiro Clover Z', 'ももいろクローバーZ', 'ももいろクローバーゼット'],
     ['와다 아키코', 'Akiko Wada', '和田アキ子', 'わだあきこ'], // 'YONA YONA DANCE' 숏폼 메가 히트
     ['마츠다이라 켄', 'Ken Matsudaira', '松平健', 'まつだいらけん'], // '마츠켄 삼바' 밈/역주행 히트
-
     // R&B, 힙합, 시티팝 트렌드를 이끄는 아티스트
     ['서치모스', 'Suchmos', 'サチモス'],
     ['럭키 킬리만자로', 'Lucky Kilimanjaro', 'ラッキーキリマンジャロ'],
@@ -822,7 +872,8 @@ class LrclibClient {
     if (queryArtist == entryArtist) return true;
     for (final group in _artistAliasGroups) {
       final lowered = group.map((s) => s.toLowerCase());
-      if (lowered.contains(queryArtist) && lowered.contains(entryArtist)) return true;
+      if (lowered.contains(queryArtist) && lowered.contains(entryArtist))
+        return true;
     }
     return false;
   }
@@ -834,7 +885,10 @@ class LrclibClient {
     final normalized = artistName.trim().toLowerCase();
     for (final group in _artistAliasGroups) {
       if (group.any((s) => s.toLowerCase() == normalized)) {
-        return [for (final s in group) if (s.toLowerCase() != normalized) s];
+        return [
+          for (final s in group)
+            if (s.toLowerCase() != normalized) s,
+        ];
       }
     }
     return const [];
@@ -853,7 +907,9 @@ class LrclibClient {
     int? durationSeconds,
     String? featuredArtist,
   ) async {
-    final normalizedCandidates = titleCandidates.map((c) => c.trim().toLowerCase()).toSet();
+    final normalizedCandidates = titleCandidates
+        .map((c) => c.trim().toLowerCase())
+        .toSet();
     final normalizedArtist = artistName.trim().toLowerCase();
     // LRCLIB's /search only returns results that already resemble the *query* artist string —
     // querying "Kenshi Yonezu" never surfaces 米津玄師's own (correctly-scripted) submissions
@@ -872,8 +928,12 @@ class LrclibClient {
     Map<String, dynamic>? best;
     for (final results in searchResults) {
       for (final entry in results) {
-        final entryTitle = ((entry['trackName'] as String?) ?? '').trim().toLowerCase();
-        final entryArtist = ((entry['artistName'] as String?) ?? '').trim().toLowerCase();
+        final entryTitle = ((entry['trackName'] as String?) ?? '')
+            .trim()
+            .toLowerCase();
+        final entryArtist = ((entry['artistName'] as String?) ?? '')
+            .trim()
+            .toLowerCase();
         if (!normalizedCandidates.contains(entryTitle)) continue;
         if (normalizedArtist.isNotEmpty &&
             !_artistOk(normalizedArtist, entryArtist, featuredArtist)) {
@@ -902,9 +962,12 @@ class LrclibClient {
     String? featuredArtist,
   ) {
     if (current == null) return candidate;
-    final currentSynced = (current['syncedLyrics'] as String?)?.trim().isNotEmpty ?? false;
-    final candidateSynced = (candidate['syncedLyrics'] as String?)?.trim().isNotEmpty ?? false;
-    if (candidateSynced != currentSynced) return candidateSynced ? candidate : current;
+    final currentSynced =
+        (current['syncedLyrics'] as String?)?.trim().isNotEmpty ?? false;
+    final candidateSynced =
+        (candidate['syncedLyrics'] as String?)?.trim().isNotEmpty ?? false;
+    if (candidateSynced != currentSynced)
+      return candidateSynced ? candidate : current;
     if (featuredArtist != null && featuredArtist.isNotEmpty) {
       final currentHasFeature = _mentionsArtist(current, featuredArtist);
       final candidateHasFeature = _mentionsArtist(candidate, featuredArtist);
@@ -913,7 +976,8 @@ class LrclibClient {
       }
     }
     if (durationSeconds == null) return current;
-    return _durationDiff(candidate, durationSeconds) < _durationDiff(current, durationSeconds)
+    return _durationDiff(candidate, durationSeconds) <
+            _durationDiff(current, durationSeconds)
         ? candidate
         : current;
   }
@@ -945,7 +1009,11 @@ class LrclibClient {
   //     with no kana or distinctive Japanese particles anywhere (e.g. HIMEHINA's "Lemonade",
   //     whose lyrics are genuinely almost all English) — JapaneseDetector.looksLikeJapaneseName
   //     catches those from the artist name's own phonetic shape instead.
-  bool _isRomanizedMismatch(Map<String, dynamic> result, String queryTitle, String queryArtist) {
+  bool _isRomanizedMismatch(
+    Map<String, dynamic> result,
+    String queryTitle,
+    String queryArtist,
+  ) {
     final syncedLyrics = result['syncedLyrics'] as String?;
     final lyrics = (syncedLyrics?.trim().isNotEmpty ?? false)
         ? syncedLyrics!
@@ -957,7 +1025,8 @@ class LrclibClient {
     final recordTitle = (result['trackName'] as String?) ?? '';
     final recordArtist = (result['artistName'] as String?) ?? '';
     final recordIsJapanese =
-        JapaneseDetector.isJapanese(recordTitle) || JapaneseDetector.isJapanese(recordArtist);
+        JapaneseDetector.isJapanese(recordTitle) ||
+        JapaneseDetector.isJapanese(recordArtist);
     return recordIsJapanese ||
         JapaneseDetector.looksLikeRomanizedJapanese(lyrics) ||
         JapaneseDetector.looksLikeJapaneseName(queryArtist);
@@ -988,7 +1057,14 @@ class LrclibClient {
   // and produces garbage. Rejecting the whole submission in favor of a cleaner one (from /get,
   // another /search candidate, or just "not found") is simpler and safer than trying to scrub
   // individual lines out of an already-untrustworthy source.
-  static const List<String> _creditNoteMarkers = ['作词', '作曲', '编曲', '프로듀서', '작사가', '작곡가'];
+  static const List<String> _creditNoteMarkers = [
+    '作词',
+    '作曲',
+    '编曲',
+    '프로듀서',
+    '작사가',
+    '작곡가',
+  ];
   bool _isContaminatedSubmission(Map<String, dynamic> result) {
     final syncedLyrics = result['syncedLyrics'] as String?;
     final lyrics = (syncedLyrics?.trim().isNotEmpty ?? false)
@@ -1020,10 +1096,16 @@ class LrclibClient {
   // already does for the *query* side and comparing what's left recognizes these as a match
   // too, but only when the featured name we're actually looking for is the one credited —
   // otherwise a random other collab ("... feat. Someone Else") would wrongly pass as well.
-  bool _artistOk(String normalizedArtist, String entryArtist, String? featuredArtist) {
+  bool _artistOk(
+    String normalizedArtist,
+    String entryArtist,
+    String? featuredArtist,
+  ) {
     if (_artistMatches(normalizedArtist, entryArtist)) return true;
     if (featuredArtist == null || featuredArtist.isEmpty) return false;
-    final entryPrimary = TitleNormalizer.primaryArtist(entryArtist).trim().toLowerCase();
+    final entryPrimary = TitleNormalizer.primaryArtist(
+      entryArtist,
+    ).trim().toLowerCase();
     if (!_artistMatches(normalizedArtist, entryPrimary)) return false;
     return entryArtist.contains(featuredArtist.trim().toLowerCase());
   }
@@ -1060,13 +1142,20 @@ class LrclibClient {
   // submissions _artistOk()/_preferred() above specifically watch for. Rejecting a plain-
   // artist /get hit just for not mentioning a feature it was never going to mention would only
   // throw away a perfectly good match.
-  Future<LrclibLyrics?> _getExact(String trackName, String artistName, int? durationSeconds) async {
+  Future<LrclibLyrics?> _getExact(
+    String trackName,
+    String artistName,
+    int? durationSeconds,
+  ) async {
     try {
-      final response = await _dio.get<Map<String, dynamic>>('/get', queryParameters: {
-        'track_name': trackName,
-        'artist_name': artistName,
-        'duration': ?durationSeconds,
-      });
+      final response = await _dio.get<Map<String, dynamic>>(
+        '/get',
+        queryParameters: {
+          'track_name': trackName,
+          'artist_name': artistName,
+          'duration': ?durationSeconds,
+        },
+      );
       final data = response.data!;
       if (_isRomanizedMismatch(data, trackName, artistName)) return null;
       if (_isContaminatedSubmission(data)) return null;
@@ -1076,12 +1165,18 @@ class LrclibClient {
     }
   }
 
-  Future<List<Map<String, dynamic>>> _search(String trackName, String artistName) async {
+  Future<List<Map<String, dynamic>>> _search(
+    String trackName,
+    String artistName,
+  ) async {
     try {
-      final response = await _dio.get<List<dynamic>>('/search', queryParameters: {
-        'track_name': trackName,
-        'artist_name': ?artistName.isEmpty ? null : artistName,
-      });
+      final response = await _dio.get<List<dynamic>>(
+        '/search',
+        queryParameters: {
+          'track_name': trackName,
+          'artist_name': ?artistName.isEmpty ? null : artistName,
+        },
+      );
       return (response.data ?? const []).cast<Map<String, dynamic>>();
     } on DioException {
       return const [];
@@ -1096,8 +1191,14 @@ class LrclibClient {
   // and by _titleCandidates()'s "don't send the artist name itself as a title candidate"
   // filter — the main exact-match search path above doesn't use fuzzy similarity at all.
   double _tokenSimilarity(String a, String b) {
-    final tokensA = _tokenPattern.allMatches(a.toLowerCase()).map((m) => m.group(0)!).toSet();
-    final tokensB = _tokenPattern.allMatches(b.toLowerCase()).map((m) => m.group(0)!).toSet();
+    final tokensA = _tokenPattern
+        .allMatches(a.toLowerCase())
+        .map((m) => m.group(0)!)
+        .toSet();
+    final tokensB = _tokenPattern
+        .allMatches(b.toLowerCase())
+        .map((m) => m.group(0)!)
+        .toSet();
     if (tokensA.isEmpty || tokensB.isEmpty) return 0;
     final intersection = tokensA.intersection(tokensB).length;
     final union = tokensA.union(tokensB).length;
@@ -1119,7 +1220,9 @@ class LrclibClient {
     final normalizedB = b.toLowerCase().trim();
     if (normalizedA.isEmpty || normalizedB.isEmpty) return 0;
     if (normalizedA == normalizedB) return 1;
-    final maxLength = normalizedA.length > normalizedB.length ? normalizedA.length : normalizedB.length;
+    final maxLength = normalizedA.length > normalizedB.length
+        ? normalizedA.length
+        : normalizedB.length;
     return 1 - (_levenshtein(normalizedA, normalizedB) / maxLength);
   }
 

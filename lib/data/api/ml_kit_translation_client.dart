@@ -9,28 +9,28 @@ import 'package:google_mlkit_translation/google_mlkit_translation.dart';
 /// LyricsRepository._buildResult for how lines are routed here.
 class MlKitTranslationClient {
   MlKitTranslationClient()
-      : _japaneseTranslator = OnDeviceTranslator(
-          sourceLanguage: TranslateLanguage.japanese,
-          targetLanguage: TranslateLanguage.korean,
-        ),
-        _englishTranslator = OnDeviceTranslator(
-          sourceLanguage: TranslateLanguage.english,
-          targetLanguage: TranslateLanguage.korean,
-        ),
-        _spanishTranslator = OnDeviceTranslator(
-          sourceLanguage: TranslateLanguage.spanish,
-          targetLanguage: TranslateLanguage.korean,
-        ),
-        _germanTranslator = OnDeviceTranslator(
-          sourceLanguage: TranslateLanguage.german,
-          targetLanguage: TranslateLanguage.korean,
-        ),
-        _modelManager = OnDeviceTranslatorModelManager(),
-        // 0.5 is ML Kit's own documented default — low enough to still classify a short lyric
-        // line (a whole confidence model has less to go on than a full paragraph) without
-        // dropping to "und" (undetermined) so often that German lines just fall through to
-        // the English translator by default anyway.
-        _languageIdentifier = LanguageIdentifier(confidenceThreshold: 0.5);
+    : _japaneseTranslator = OnDeviceTranslator(
+        sourceLanguage: TranslateLanguage.japanese,
+        targetLanguage: TranslateLanguage.korean,
+      ),
+      _englishTranslator = OnDeviceTranslator(
+        sourceLanguage: TranslateLanguage.english,
+        targetLanguage: TranslateLanguage.korean,
+      ),
+      _spanishTranslator = OnDeviceTranslator(
+        sourceLanguage: TranslateLanguage.spanish,
+        targetLanguage: TranslateLanguage.korean,
+      ),
+      _germanTranslator = OnDeviceTranslator(
+        sourceLanguage: TranslateLanguage.german,
+        targetLanguage: TranslateLanguage.korean,
+      ),
+      _modelManager = OnDeviceTranslatorModelManager(),
+      // 0.5 is ML Kit's own documented default — low enough to still classify a short lyric
+      // line (a whole confidence model has less to go on than a full paragraph) without
+      // dropping to "und" (undetermined) so often that German lines just fall through to
+      // the English translator by default anyway.
+      _languageIdentifier = LanguageIdentifier(confidenceThreshold: 0.5);
 
   final OnDeviceTranslator _japaneseTranslator;
   final OnDeviceTranslator _englishTranslator;
@@ -74,7 +74,8 @@ class MlKitTranslationClient {
     List<String> languageTags;
     try {
       languageTags = await Future.wait([
-        for (final i in indices) _languageIdentifier.identifyLanguage(originalTexts[i]),
+        for (final i in indices)
+          _languageIdentifier.identifyLanguage(originalTexts[i]),
       ]);
     } catch (_) {
       // Identification itself failed — fall back to treating everything as English rather
@@ -119,7 +120,9 @@ class MlKitTranslationClient {
       // Not gated to Wi-Fi-only — each model is a one-time ~30MB download, and defaulting to
       // Wi-Fi-required would silently make translation just never work for anyone on mobile
       // data with no indication why.
-      final ready = alreadyDownloaded || await _modelManager.downloadModel(code, isWifiRequired: false);
+      final ready =
+          alreadyDownloaded ||
+          await _modelManager.downloadModel(code, isWifiRequired: false);
       if (ready) _readyModels.add(code);
       return ready;
     } catch (_) {

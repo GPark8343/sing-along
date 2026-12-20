@@ -95,14 +95,13 @@ class _SavedSongsListPageState extends State<SavedSongsListPage> {
         elevation: 0,
         title: Text(
           '저장된 곡 (${_songs.length})',
-          style: TextStyle(
-            color: Colors.white,
-            fontSize: screenWidth * 0.05,
-          ),
+          style: TextStyle(color: Colors.white, fontSize: screenWidth * 0.05),
         ),
       ),
       body: Container(
-        decoration: const BoxDecoration(gradient: MetalTheme.backgroundGradient),
+        decoration: const BoxDecoration(
+          gradient: MetalTheme.backgroundGradient,
+        ),
         child: SafeArea(
           top: false,
           child: Column(
@@ -148,12 +147,17 @@ class _SavedSongsListPageState extends State<SavedSongsListPage> {
                             direction: DismissDirection.endToStart,
                             background: Container(
                               alignment: Alignment.centerRight,
-                              padding: const EdgeInsets.symmetric(horizontal: 20),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 20,
+                              ),
                               decoration: BoxDecoration(
                                 color: Colors.redAccent.withValues(alpha: 0.85),
                                 borderRadius: BorderRadius.circular(12),
                               ),
-                              child: const Icon(Icons.delete_outline, color: Colors.white),
+                              child: const Icon(
+                                Icons.delete_outline,
+                                color: Colors.white,
+                              ),
                             ),
                             confirmDismiss: (_) => _confirmDelete(entry),
                             onDismissed: (_) {

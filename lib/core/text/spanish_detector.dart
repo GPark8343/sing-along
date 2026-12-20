@@ -25,14 +25,76 @@ class SpanishDetector {
   // what keeps this from false-positiving on English lyrics the way the whole-song version
   // did.
   static const Set<String> _stopwords = {
-    'que', 'el', 'los', 'las', 'del', 'por', 'para', 'con', 'una', 'su', 'al',
-    'lo', 'como', 'pero', 'sus', 'porque', 'esta', 'está', 'entre', 'cuando',
-    'muy', 'sin', 'sobre', 'también', 'hasta', 'donde', 'desde', 'todos',
-    'otros', 'ese', 'eso', 'ante', 'esto', 'tanto', 'esa', 'estos', 'mucho',
-    'nada', 'algo', 'nosotros', 'tus', 'ellas', 'quiero', 'quieres', 'corazón',
-    'siempre', 'nunca', 'así', 'bailando', 'mi', 'te', 'ti', 'yo', 'eres',
-    'estoy', 'vamos', 'soy', 'tengo', 'tienes', 'ahora', 'bien', 'noche',
-    'vida', 'amor', 'nos', 'les', 'ella', 'estas', 'algunas', 'algunos',
+    'que',
+    'el',
+    'los',
+    'las',
+    'del',
+    'por',
+    'para',
+    'con',
+    'una',
+    'su',
+    'al',
+    'lo',
+    'como',
+    'pero',
+    'sus',
+    'porque',
+    'esta',
+    'está',
+    'entre',
+    'cuando',
+    'muy',
+    'sin',
+    'sobre',
+    'también',
+    'hasta',
+    'donde',
+    'desde',
+    'todos',
+    'otros',
+    'ese',
+    'eso',
+    'ante',
+    'esto',
+    'tanto',
+    'esa',
+    'estos',
+    'mucho',
+    'nada',
+    'algo',
+    'nosotros',
+    'tus',
+    'ellas',
+    'quiero',
+    'quieres',
+    'corazón',
+    'siempre',
+    'nunca',
+    'así',
+    'bailando',
+    'mi',
+    'te',
+    'ti',
+    'yo',
+    'eres',
+    'estoy',
+    'vamos',
+    'soy',
+    'tengo',
+    'tienes',
+    'ahora',
+    'bien',
+    'noche',
+    'vida',
+    'amor',
+    'nos',
+    'les',
+    'ella',
+    'estas',
+    'algunas',
+    'algunos',
   };
 
   static bool isSpanish(String text) {
@@ -81,9 +143,6 @@ class SpanishDetector {
     return fits / words.length >= 0.85;
   }
 
-  static List<String> _words(String text) => text
-      .toLowerCase()
-      .split(_wordSplit)
-      .where((w) => w.length >= 2)
-      .toList();
+  static List<String> _words(String text) =>
+      text.toLowerCase().split(_wordSplit).where((w) => w.length >= 2).toList();
 }

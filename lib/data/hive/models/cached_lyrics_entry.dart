@@ -21,10 +21,8 @@ class CachedLyricsEntry {
   // never user-pasted.
   @HiveField(3, defaultValue: false)
   final bool isUserPasted;
-  // The user's manual sync correction (see overlay_main.dart/full_screen_lyrics_page.dart),
-  // remembered per song so it doesn't need to be re-applied every time the same song plays
-  // again — most useful for live recordings, where LRCLIB's timing routinely needs a fixed
-  // correction against a particular performance's intro/silence length.
+  // Left over from the real-time auto-scroll build this branch dropped — no UI reads or
+  // writes this anymore, kept only so an entry cached by that build still deserializes here.
   @HiveField(4, defaultValue: 0)
   final int syncOffsetMs;
 

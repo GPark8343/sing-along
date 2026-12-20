@@ -58,7 +58,10 @@ class TitleNormalizer {
   // misses it, but this catches it fine. The tradeoff is a song genuinely titled with the
   // word "live" (e.g. "Live Forever") gets flagged too — losing the sync toggle on a studio
   // track is a minor cosmetic cost next to actually mis-syncing a real live performance.
-  static final RegExp _liveWordPattern = RegExp(r'\blive\b', caseSensitive: false);
+  static final RegExp _liveWordPattern = RegExp(
+    r'\blive\b',
+    caseSensitive: false,
+  );
 
   /// Whether the *raw*, un-normalized title marks this as a live performance — checked
   /// against the original title (normalizeTitle() strips the narrower live marker before
@@ -68,12 +71,16 @@ class TitleNormalizer {
   /// studio recording's timing, which won't track a live performance's actual pacing.
   static bool isLiveTitle(String title) => _liveWordPattern.hasMatch(title);
 
-  static final RegExp _topicSuffix = RegExp(r'\s*-\s*topic$', caseSensitive: false);
+  static final RegExp _topicSuffix = RegExp(
+    r'\s*-\s*topic$',
+    caseSensitive: false,
+  );
   static final RegExp _vevoSuffix = RegExp(r'\s*vevo$', caseSensitive: false);
   // "및" is Korean for "and" — some apps localize a multi-artist credit as "Novelbright 및
   // Vaundy" for Korean-region users instead of "&"/"," the way they would for other locales.
-  static final RegExp _multiArtistSplit =
-      RegExp(r'\s*(?:,|&|/| x | X | 및 |feat\.?|ft\.?|featuring)\s*');
+  static final RegExp _multiArtistSplit = RegExp(
+    r'\s*(?:,|&|/| x | X | 및 |feat\.?|ft\.?|featuring)\s*',
+  );
 
   /// The single primary artist LRCLIB is most likely indexed under — the
   /// first name out of however many the notification's artist field lists.
@@ -84,7 +91,10 @@ class TitleNormalizer {
     result = result.replaceAll(_vevoSuffix, '');
     result = result.replaceAll(_whitespace, ' ').trim();
     final parts = result.split(_multiArtistSplit);
-    final first = parts.firstWhere((part) => part.trim().isNotEmpty, orElse: () => result);
+    final first = parts.firstWhere(
+      (part) => part.trim().isNotEmpty,
+      orElse: () => result,
+    );
     return first.trim();
   }
 
@@ -111,7 +121,10 @@ class TitleNormalizer {
     final cleanArtist = artist.replaceAll(_hangulReadingParen, '');
     final fromTitle = _featureCapture.firstMatch(cleanTitle)?.group(1)?.trim();
     if (fromTitle != null && fromTitle.isNotEmpty) return fromTitle;
-    final fromArtist = _featureCapture.firstMatch(cleanArtist)?.group(1)?.trim();
+    final fromArtist = _featureCapture
+        .firstMatch(cleanArtist)
+        ?.group(1)
+        ?.trim();
     if (fromArtist != null && fromArtist.isNotEmpty) return fromArtist;
     return null;
   }

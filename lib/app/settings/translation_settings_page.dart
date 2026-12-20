@@ -14,7 +14,8 @@ class TranslationSettingsPage extends StatefulWidget {
   const TranslationSettingsPage({super.key});
 
   @override
-  State<TranslationSettingsPage> createState() => _TranslationSettingsPageState();
+  State<TranslationSettingsPage> createState() =>
+      _TranslationSettingsPageState();
 }
 
 enum _KeyStatus { none, saved, testing, valid, invalid }
@@ -66,9 +67,9 @@ class _TranslationSettingsPageState extends State<TranslationSettingsPage> {
     await TranslationKeyStorage.saveDeepLKey(key);
     if (!mounted) return;
     setState(() => _status = _KeyStatus.saved);
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('DeepL 키를 저장했어요')),
-    );
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text('DeepL 키를 저장했어요')));
   }
 
   Future<void> _clear() async {
@@ -148,7 +149,9 @@ class _TranslationSettingsPageState extends State<TranslationSettingsPage> {
                       ),
                       suffixIcon: IconButton(
                         icon: Icon(
-                          _obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+                          _obscure
+                              ? Icons.visibility_outlined
+                              : Icons.visibility_off_outlined,
                           color: MetalTheme.steel,
                         ),
                         onPressed: () => setState(() => _obscure = !_obscure),
@@ -169,7 +172,9 @@ class _TranslationSettingsPageState extends State<TranslationSettingsPage> {
                         child: MetalButton(
                           label: '연결 테스트',
                           icon: Icons.wifi_tethering,
-                          onPressed: _status == _KeyStatus.testing ? null : _test,
+                          onPressed: _status == _KeyStatus.testing
+                              ? null
+                              : _test,
                         ),
                       ),
                       const SizedBox(width: 12),
