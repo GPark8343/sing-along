@@ -10,7 +10,7 @@ import 'app/settings/translation_settings_page.dart';
 import 'app/theme/metal_theme.dart';
 import 'core/platform/notification_bridge.dart';
 import 'core/text/title_normalizer.dart';
-import 'data/api/claude_lyrics_search_client.dart';
+import 'data/api/perplexity_lyrics_search_client.dart';
 import 'data/hive/hive_bootstrap.dart';
 import 'data/hive/models/recent_song_entry.dart';
 import 'data/repositories/lyrics_page_repository.dart';
@@ -19,10 +19,10 @@ import 'song_detection/now_playing_model.dart';
 import 'song_detection/now_playing_watcher.dart';
 
 // Read from env.local.json via --dart-define-from-file — never a build-time constant checked
-// into source. Empty when not supplied, which LyricsPageRepository/ClaudeLyricsSearchClient
+// into source. Empty when not supplied, which LyricsPageRepository/PerplexityLyricsSearchClient
 // both treat as "feature unavailable" rather than erroring, so a build without this define
 // still works, just without the webpage-lookup tier.
-const String _anthropicApiKey = String.fromEnvironment('ANTHROPIC_API_KEY');
+const String _perplexityApiKey = String.fromEnvironment('PERPLEXITY_API_KEY');
 
 // Distinguishes the "full" build (Play Store default — ships the optional DeepL-key settings
 // screen) from a "lite" build produced with `--dart-define=ENABLE_CUSTOM_TRANSLATION_KEY=false`,
@@ -93,9 +93,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   );
   late final LyricsPageRepository _lyricsPageRepository = LyricsPageRepository(
     cacheBox: widget.boxes.lyricsPageUrls,
-    searchClient: _anthropicApiKey.isEmpty
+    searchClient: _perplexityApiKey.isEmpty
         ? null
-        : ClaudeLyricsSearchClient(apiKey: _anthropicApiKey),
+        : PerplexityLyricsSearchClient(apiKey: _perplexityApiKey).findLyricsPageUrl,
   );
   StreamSubscription<NowPlaying?>? _positionSubscription;
   StreamSubscription<NowPlaying?>? _trackChangeSubscription;
