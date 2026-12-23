@@ -219,7 +219,8 @@
       </div>
       <div class="edit">
         <input type="url" placeholder="https://..." />
-        <button class="btn-primary">저장</button>
+        <button class="btn-primary save-btn">저장</button>
+        <button class="btn-secondary delete-btn">삭제</button>
         <span class="result"></span>
       </div>
     `;
@@ -227,12 +228,14 @@
     row.querySelector('.artist').textContent = artist;
     row.querySelector('.key').textContent = docId;
     const input = row.querySelector('input');
-    const saveBtn = row.querySelector('button');
+    const saveBtn = row.querySelector('.save-btn');
+    const deleteBtn = row.querySelector('.delete-btn');
     const resultEl = row.querySelector('.result');
     saveBtn.addEventListener('click', async () => {
       const url = input.value.trim();
       if (!url) return;
       saveBtn.disabled = true;
+      deleteBtn.disabled = true;
       resultEl.textContent = '';
       resultEl.className = 'result';
       try {
@@ -244,6 +247,27 @@
         resultEl.textContent = '실패: ' + (e.message || e.code || e);
         resultEl.className = 'result failed';
         saveBtn.disabled = false;
+        deleteBtn.disabled = false;
+      }
+    });
+    deleteBtn.addEventListener('click', async () => {
+      if (!confirm(`"${title}" 항목을 완전히 삭제할까요?\n(다음에 이 곡이 재생되면 캐시가 없는 걸로 보고 다시 검색이 일어나요)`)) {
+        return;
+      }
+      saveBtn.disabled = true;
+      deleteBtn.disabled = true;
+      resultEl.textContent = '';
+      resultEl.className = 'result';
+      try {
+        await db.collection('lyricsPages').doc(docId).delete();
+        resultEl.textContent = '삭제됨';
+        resultEl.className = 'result saved';
+        setTimeout(() => row.remove(), 600);
+      } catch (e) {
+        resultEl.textContent = '실패: ' + (e.message || e.code || e);
+        resultEl.className = 'result failed';
+        saveBtn.disabled = false;
+        deleteBtn.disabled = false;
       }
     });
     return row;
