@@ -148,35 +148,22 @@ class _FullScreenLyricsPageState extends State<FullScreenLyricsPage> {
     controller.runJavaScript(_scrollToLyricsJs);
   }
 
-  // Shared text-field styling for both report dialogs below.
-  Widget _descriptionField(TextEditingController controller) {
-    return TextField(
-      controller: controller,
-      maxLines: 3,
-      style: const TextStyle(color: Colors.white),
-      decoration: const InputDecoration(
-        hintText: '자세한 내용을 알려주시면 도움이 돼요 (선택)',
-        hintStyle: TextStyle(color: MetalTheme.textMuted),
-        enabledBorder: OutlineInputBorder(
-          borderSide: BorderSide(color: MetalTheme.edgeHighlight),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderSide: BorderSide(color: MetalTheme.steelBright),
-        ),
-      ),
-    );
-  }
+  // Shown in place of the old free-text description field on both report dialogs below — a
+  // reporter who wants to say more can just email it instead.
+  static const _contactNotice = Text(
+    '문의사항은 inging8343@gmail.com으로 보내주세요',
+    style: TextStyle(color: MetalTheme.textMuted, fontSize: 13),
+  );
 
   Future<void> _reportMissing() async {
     final cacheKey = _cacheKey;
     if (cacheKey == null) return;
-    final descriptionController = TextEditingController();
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         backgroundColor: MetalTheme.surfaceDark,
         title: const Text('가사를 못 찾았다고 신고할까요?', style: TextStyle(color: Colors.white)),
-        content: _descriptionField(descriptionController),
+        content: _contactNotice,
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
@@ -196,7 +183,6 @@ class _FullScreenLyricsPageState extends State<FullScreenLyricsPage> {
       artist: widget.artist,
       cacheKey: cacheKey,
       category: ReportCategory.noLyrics,
-      description: descriptionController.text,
     );
     if (!mounted) return;
     setState(() {
@@ -225,7 +211,6 @@ class _FullScreenLyricsPageState extends State<FullScreenLyricsPage> {
     final cacheKey = _cacheKey;
     final url = _webpageUrl;
     if (cacheKey == null || url == null) return;
-    final descriptionController = TextEditingController();
     var selectedCategory = _foundPageCategories.first;
     final confirmed = await showDialog<bool>(
       context: context,
@@ -267,7 +252,7 @@ class _FullScreenLyricsPageState extends State<FullScreenLyricsPage> {
                   ),
                 ),
                 const SizedBox(height: 8),
-                _descriptionField(descriptionController),
+                _contactNotice,
               ],
             ),
           ),
@@ -292,7 +277,6 @@ class _FullScreenLyricsPageState extends State<FullScreenLyricsPage> {
       cacheKey: cacheKey,
       url: url,
       category: selectedCategory,
-      description: descriptionController.text,
     );
     if (!mounted) return;
     setState(() {
