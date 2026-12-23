@@ -125,4 +125,32 @@ class TitleNormalizer {
     final normalizedArtist = primaryArtist(artist).toLowerCase().trim();
     return '$normalizedTitle::$normalizedArtist';
   }
+
+  // Cover-upload channels (common on YouTube/YouTube Music for J-pop/K-indie covers) tend to
+  // title the video "<cover title> [<original title> | <original artist>] / <cover artist>
+  // Cover" — the bracket is only trustworthy as an original-song marker when some form of
+  // "cover"/"커버" also appears in the title, since a bracketed "A | B" could otherwise just be
+  // an alternate-name annotation unrelated to covers.
+  static final RegExp _coverKeyword = RegExp(r'\bcovers?\b|커버', caseSensitive: false);
+  static final RegExp _originalBracket = RegExp(
+    r'[\[(（]\s*([^|\]\)）]+?)\s*\|\s*([^\]\)）]+?)\s*[\])）]',
+  );
+
+  /// The lyrics belong to whoever wrote/originally performed a song, not whoever covered it —
+  /// a cover of the same song shouldn't cost a second lyrics-page search, or risk landing on a
+  /// page about the cover artist instead. Returns the (original title, original artist) a cover
+  /// video's own title names, or null if this doesn't look like a cover upload.
+  static ({String title, String artist})? resolveCoverOriginal(String title) {
+    if (!_coverKeyword.hasMatch(title)) return null;
+    final match = _originalBracket.firstMatch(title);
+    final originalTitle = match?.group(1)?.trim();
+    final originalArtist = match?.group(2)?.trim();
+    if (originalTitle == null ||
+        originalTitle.isEmpty ||
+        originalArtist == null ||
+        originalArtist.isEmpty) {
+      return null;
+    }
+    return (title: originalTitle, artist: originalArtist);
+  }
 }

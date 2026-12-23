@@ -88,14 +88,47 @@ class _FullScreenLyricsPageState extends State<FullScreenLyricsPage> {
       setState(() => _lookingUp = false);
       return;
     }
-    final controller = WebViewController()
-      ..setJavaScriptMode(JavaScriptMode.unrestricted)
-      ..loadRequest(Uri.parse(url));
+    final controller = WebViewController()..setJavaScriptMode(JavaScriptMode.unrestricted);
+    controller.setNavigationDelegate(
+      NavigationDelegate(
+        onPageFinished: (pageUrl) {
+          if (Uri.tryParse(pageUrl)?.host.endsWith('namu.wiki') ?? false) {
+            _scrollNamuWikiToLyrics(controller);
+          }
+        },
+      ),
+    );
+    controller.loadRequest(Uri.parse(url));
     setState(() {
       _webpageUrl = url;
       _webViewController = controller;
       _lookingUp = false;
     });
+  }
+
+  // A namu.wiki page's own section-anchor elements ("[id^=\"s-\"]") are exactly the ones a
+  // "#s-N" URL fragment jumps to — but which number is "가사" varies per page (some songs have
+  // it as section 3, others section 4+ depending on how many sections precede it), so rather
+  // than having the LLM guess a number from search snippets (unreliable — it guessed "영상"
+  // once), this scans the *actual loaded page*'s heading anchors for the real one.
+  static const _scrollToLyricsJs = '''
+    (function() {
+      var heads = document.querySelectorAll('[id^="s-"]');
+      var found = null;
+      for (var i = 0; i < heads.length; i++) {
+        // The "s-N" anchor itself is just a bare number stub ("3.") — the actual heading
+        // text ("가사") sits in its parent element alongside it.
+        var t = (heads[i].parentElement
+            ? (heads[i].parentElement.innerText || heads[i].parentElement.textContent || '')
+            : '').trim();
+        if (t.length < 20 && t.indexOf('가사') !== -1) { found = heads[i]; break; }
+      }
+      if (found) found.scrollIntoView({behavior: 'instant', block: 'start'});
+    })();
+  ''';
+
+  void _scrollNamuWikiToLyrics(WebViewController controller) {
+    controller.runJavaScript(_scrollToLyricsJs);
   }
 
   String get _titleAndArtist => _artist.isEmpty ? _title : '$_title - $_artist';

@@ -26,12 +26,26 @@ class LyricsPageRepository {
     required String title,
     required String artist,
   }) async {
-    final key = TitleNormalizer.cacheKey(title, artist);
+    // A cover video names the original song/artist right in its own title — resolve to that
+    // before caching or searching, so lyrics are looked up (and cached) under the song that
+    // actually has them, not under whichever cover upload happened to be playing.
+    final original = TitleNormalizer.resolveCoverOriginal(title);
+    final lookupTitle = original?.title ?? title;
+    final lookupArtist = original?.artist ?? artist;
+    final key = TitleNormalizer.cacheKey(lookupTitle, lookupArtist);
     final cached = _cacheBox.get(key);
     if (cached != null) return cached.isEmpty ? null : cached;
     final search = _search;
     if (search == null) return null;
-    final url = await search(title: title, artist: artist);
+    final String? url;
+    try {
+      url = await search(title: lookupTitle, artist: lookupArtist);
+    } catch (_) {
+      // A network/API failure isn't the same claim as "this song has no page" — only a
+      // genuine search result (found or the model saying so) gets cached, so a transient
+      // failure here is simply retried next time instead of sticking forever as a false miss.
+      return null;
+    }
     await _cacheBox.put(key, url ?? '');
     return url;
   }
