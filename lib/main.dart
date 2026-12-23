@@ -7,7 +7,6 @@ import 'package:flutter/services.dart';
 import 'app/lyrics/full_screen_lyrics_page.dart';
 import 'app/lyrics/saved_songs_list_page.dart';
 import 'app/onboarding/permission_screen.dart';
-import 'app/settings/translation_settings_page.dart';
 import 'app/theme/metal_theme.dart';
 import 'core/platform/notification_bridge.dart';
 import 'core/text/title_normalizer.dart';
@@ -24,13 +23,6 @@ import 'song_detection/now_playing_watcher.dart';
 // both treat as "feature unavailable" rather than erroring, so a build without this define
 // still works, just without the webpage-lookup tier.
 const String _perplexityApiKey = String.fromEnvironment('PERPLEXITY_API_KEY');
-
-// Distinguishes the "full" build (Play Store default — ships the optional DeepL-key settings
-// screen) from a "lite" build produced with `--dart-define=ENABLE_CUSTOM_TRANSLATION_KEY=false`,
-// which hides that entry point entirely and leaves every install on the always-free on-device
-// ML Kit tier — see LyricsRepository._buildResult for how the two tiers are chosen at runtime.
-const bool _enableCustomTranslationKey =
-    bool.fromEnvironment('ENABLE_CUSTOM_TRANSLATION_KEY', defaultValue: true);
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -307,13 +299,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     return entries;
   }
 
-  // Removes both the recent-songs index entry and the lyrics cached under the same key — a
-  // wrong/duplicate match (e.g. a cover mis-attributed to the wrong artist, saved as a
+  // Removes both the recent-songs index entry and the lyrics-page URL cached under the same
+  // key — a wrong/duplicate match (e.g. a cover mis-attributed to the wrong artist, saved as a
   // separate entry from the correct one) would otherwise sit in "저장된 곡" forever, since
   // nothing else ever prunes this box on its own.
   Future<void> _deleteSavedSong(RecentSongEntry entry) async {
     await widget.boxes.recentSongs.delete(entry.cacheKey);
-    await widget.boxes.lyrics.delete(entry.cacheKey);
+    await widget.boxes.lyricsPageUrls.delete(entry.cacheKey);
     if (mounted) setState(() {});
   }
 
@@ -448,16 +440,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             ),
           ],
         ),
-        actions: [
-          if (_enableCustomTranslationKey)
-            IconButton(
-              icon: const Icon(Icons.translate, color: MetalTheme.steel),
-              tooltip: '번역 설정',
-              onPressed: () => Navigator.of(context).push(
-                MaterialPageRoute(builder: (_) => const TranslationSettingsPage()),
-              ),
-            ),
-        ],
       ),
       body: Container(
         decoration: const BoxDecoration(

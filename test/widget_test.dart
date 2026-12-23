@@ -5,8 +5,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hive_ce_flutter/hive_flutter.dart';
 
 import 'package:sing_along/data/hive/hive_bootstrap.dart';
-import 'package:sing_along/data/hive/models/cached_lyric_line.dart';
-import 'package:sing_along/data/hive/models/cached_lyrics_entry.dart';
 import 'package:sing_along/data/hive/models/recent_song_entry.dart';
 import 'package:sing_along/main.dart';
 
@@ -20,8 +18,6 @@ void main() {
   setUpAll(() async {
     final tempDir = await Directory.systemTemp.createTemp('sing_along_test');
     Hive.init(tempDir.path);
-    Hive.registerAdapter(CachedLyricsEntryAdapter());
-    Hive.registerAdapter(CachedLyricLineAdapter());
     Hive.registerAdapter(RecentSongEntryAdapter());
   });
 
@@ -48,12 +44,10 @@ void main() {
   });
 
   testWidgets('Home page renders permission onboarding', (WidgetTester tester) async {
-    final lyricsBox = await Hive.openBox<CachedLyricsEntry>('widget_test_lyrics_cache');
     final recentSongsBox = await Hive.openBox<RecentSongEntry>('widget_test_recent_songs');
     final lyricsPageUrlsBox = await Hive.openBox<String>('widget_test_lyrics_page_urls');
     await tester.pumpWidget(SingAlongApp(
       boxes: HiveBoxes(
-        lyrics: lyricsBox,
         recentSongs: recentSongsBox,
         lyricsPageUrls: lyricsPageUrlsBox,
       ),
