@@ -44,6 +44,8 @@ dependencies:
   google_mlkit_language_id: ^0.15.1
   flutter_secure_storage: ^11.2.0
   webview_flutter: ^4.14.1
+  firebase_core: ^4.3.0
+  cloud_firestore: ^6.1.0
 dev_dependencies:
   flutter_test:
     sdk: flutter

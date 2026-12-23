@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "363313463798",
+    "project_id": "sing-along-f744a",
+    "storage_bucket": "sing-along-f744a.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:363313463798:android:957ced6f5bb8c2116987d7",
+        "android_client_info": {
+          "package_name": "com.singalong.sing_along"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyA5Y8Qg6i5Q5VL-ih4PttFRahC2l7I7XT8"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

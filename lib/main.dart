@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -15,6 +16,7 @@ import 'data/hive/hive_bootstrap.dart';
 import 'data/hive/models/recent_song_entry.dart';
 import 'data/repositories/lyrics_page_repository.dart';
 import 'data/repositories/lyrics_repository.dart';
+import 'data/repositories/shared_lyrics_cache.dart';
 import 'song_detection/now_playing_model.dart';
 import 'song_detection/now_playing_watcher.dart';
 
@@ -33,6 +35,10 @@ const bool _enableCustomTranslationKey =
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Reads android/app/google-services.json (committed — Firebase's own config file isn't a
+  // secret the way an API key is; access is enforced through Firestore security rules, not by
+  // hiding this), so no define/env plumbing needed the way the LLM provider keys get.
+  await Firebase.initializeApp();
   // Every screen shares the same MetalTheme.base background, so this is set once globally
   // rather than per-page — otherwise the system nav bar defaults to its own light/gray chrome,
   // which stands out against this app's dark theme.
@@ -96,6 +102,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     searchClient: _perplexityApiKey.isEmpty
         ? null
         : PerplexityLyricsSearchClient(apiKey: _perplexityApiKey).findLyricsPageUrl,
+    sharedCache: SharedLyricsCache(),
   );
   StreamSubscription<NowPlaying?>? _positionSubscription;
   StreamSubscription<NowPlaying?>? _trackChangeSubscription;

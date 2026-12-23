@@ -1,4 +1,8 @@
+import 'dart:convert';
+
 import 'package:dio/dio.dart';
+
+import '../repositories/lyrics_page_repository.dart';
 
 class PerplexityLyricsSearchClient {
   PerplexityLyricsSearchClient({required this.apiKey, this.dio});
@@ -7,13 +11,17 @@ class PerplexityLyricsSearchClient {
   final Dio? dio;
 
   static const _model = 'perplexity/sonar';
-  static const _noneFound = 'NONE';
 
-  Future<String?> findLyricsPageUrl({
+  /// Resolves [title]/[artist] (raw metadata from a music app — which may already be the
+  /// original song, or a cover/live/alternate-performer version) to the song's true original
+  /// title and artist, then finds a lyrics page for that original. The resolved identity is
+  /// always returned (even on a miss) so a cover upload's lookup gets cached under the same key
+  /// as the original song and any other cover of it — see LyricsPageRepository.
+  Future<LyricsSearchResult> findLyricsPageUrl({
     required String title,
     required String artist,
   }) async {
-    if (apiKey.isEmpty) return null;
+    if (apiKey.isEmpty) return (title: title, artist: artist, url: null);
     final client = dio ??
         Dio(BaseOptions(
           baseUrl: 'https://api.perplexity.ai',
@@ -24,32 +32,33 @@ class PerplexityLyricsSearchClient {
             'Content-Type': 'application/json',
           },
         ));
-    final songDescription = artist.isEmpty ? title : '$title by $artist';
     // A DioException (timeout, 5xx, rate limit, ...) is deliberately left to propagate rather
-    // than being swallowed into a null "not found" return here — LyricsPageRepository only
-    // caches a miss when the model itself said so, so a transient network failure gets retried
-    // next time instead of being mistaken for "this song genuinely has no page" forever.
+    // than being swallowed into a "not found" return here — LyricsPageRepository only caches a
+    // miss when the model itself said so, so a transient network failure gets retried next time
+    // instead of being mistaken for "this song genuinely has no page" forever.
     final response = await client.post<Map<String, dynamic>>(
       '/v1/agent',
       data: {
         'model': _model,
         'input':
-            'Find one real, currently-live webpage that shows the song "$songDescription" '
-            'with all three of these together, line by line: (1) the original-language '
-            'lyrics, (2) a Korean pronunciation/reading guide (독음) for them, and (3) a '
-            'Korean translation. Check the song\'s own namu.wiki page first — its "가사" '
-            'section often has all three together, maintained by editors. Only count this if '
-            'the page is specifically about the song itself and its "가사" section actually '
-            'contains the lyrics — not an album/OST/soundtrack page that merely lists the '
-            'song\'s title as one track among others with no lyrics shown. If namu.wiki '
-            'doesn\'t have the song or lacks one of the three, fall back to Korean lyrics/'
-            'translation blogs (e.g. tistory.com, blog.naver.com, or dedicated J-pop/K-pop '
-            'lyrics-translation sites) that typically show all three together; do not '
-            'waste searches on plain lyrics sites like Genius or AZLyrics that only have '
-            'the original lyrics. Never pick a page from tintpop.app. Reply with '
-            'ONLY that page\'s URL and nothing else, no citation markers. If you cannot '
-            'find a genuine page meeting all three conditions, reply with exactly '
-            '"$_noneFound" and nothing else.',
+            'You\'re given the raw title "$title" and artist "$artist" of a track from a '
+            'music app. This might already be the original song, or it could be a cover, a '
+            'live performance, or a different performer\'s version — common on YouTube Music, '
+            'where these often get retitled (e.g. "Song [Live]") or uploaded under a cover '
+            'channel\'s own artist credit. First work out the song\'s true original studio '
+            'title and original artist — the one who wrote/first released it — keeping the '
+            'given title/artist as-is if they already look original. Then find one real, '
+            'currently-live webpage that shows THAT original song\'s lyrics with all three of '
+            'these together, line by line: (1) the original-language lyrics, (2) a Korean '
+            'pronunciation/reading guide (독음) for them, and (3) a Korean translation. Favor '
+            'Korean lyrics/translation blogs (e.g. tistory.com, blog.naver.com, or dedicated '
+            'J-pop/K-pop lyrics-translation sites) that typically show all three together; do '
+            'not waste searches on plain lyrics sites like Genius or AZLyrics that only have '
+            'the original lyrics. Never pick a page from tintpop.app. Respond with ONLY a '
+            'single JSON object and nothing else — no markdown code fences, no commentary — '
+            'in exactly this shape: {"title": "<resolved original title>", "artist": '
+            '"<resolved original artist>", "url": "<page url>"}. If you cannot find a genuine '
+            'page meeting all three conditions, use the same shape with "url": null.',
         'tools': [
           {'type': 'web_search'},
         ],
@@ -69,19 +78,46 @@ class PerplexityLyricsSearchClient {
       orElse: () => null,
     );
     final answer = (textBlock is Map ? textBlock['text'] as String? : null)?.trim();
-    if (answer == null || answer.isEmpty || answer == _noneFound) return null;
-    // Strip trailing citation markers like "[1]" the model sometimes appends despite
-    // being asked not to, so the URL parses cleanly.
-    final cleaned = answer.replaceAll(RegExp(r'\[\d+\]'), '').trim();
-    final uri = Uri.tryParse(cleaned);
+    if (answer == null || answer.isEmpty) return (title: title, artist: artist, url: null);
+    final parsed = _parseJson(answer);
+    final resolvedTitle = (parsed?['title'] as String?)?.trim();
+    final resolvedArtist = (parsed?['artist'] as String?)?.trim();
+    final rawUrl = (parsed?['url'] as String?)?.trim();
+    // Falls back to the raw title/artist this device already had if the model's JSON is
+    // malformed or missing a field — a parse failure isn't reason to lose the cache key too.
+    final finalTitle = (resolvedTitle == null || resolvedTitle.isEmpty) ? title : resolvedTitle;
+    final finalArtist =
+        (resolvedArtist == null || resolvedArtist.isEmpty) ? artist : resolvedArtist;
+    if (rawUrl == null || rawUrl.isEmpty) {
+      return (title: finalTitle, artist: finalArtist, url: null);
+    }
+    final uri = Uri.tryParse(rawUrl);
     final isHttpUrl = uri != null && (uri.isScheme('HTTP') || uri.isScheme('HTTPS'));
-    if (!isHttpUrl) return null;
+    if (!isHttpUrl) return (title: finalTitle, artist: finalArtist, url: null);
     // Despite being told to only report a page it actually found via search, the model can
     // still fabricate a plausible-looking URL that was never a real search result (seen in
     // practice: a dead tistory.com/entry/... link with a title shaped like a real post). A
     // quick existence check catches that before a broken page ever reaches the webview.
-    if (!await _urlExists(cleaned)) return null;
-    return cleaned;
+    if (!await _urlExists(rawUrl)) return (title: finalTitle, artist: finalArtist, url: null);
+    return (title: finalTitle, artist: finalArtist, url: rawUrl);
+  }
+
+  // The model is told to reply with raw JSON, but models occasionally wrap it in a markdown
+  // code fence anyway despite that instruction — stripped here rather than tightening the
+  // prompt further, since a wrapped-but-otherwise-valid reply shouldn't be treated as a parse
+  // failure.
+  static Map<String, dynamic>? _parseJson(String text) {
+    var candidate = text.trim();
+    if (candidate.startsWith('```')) {
+      candidate = candidate.replaceFirst(RegExp(r'^```[a-zA-Z]*\n?'), '');
+      candidate = candidate.replaceFirst(RegExp(r'```\s*$'), '');
+    }
+    try {
+      final decoded = jsonDecode(candidate);
+      return decoded is Map<String, dynamic> ? decoded : null;
+    } on FormatException {
+      return null;
+    }
   }
 
   // A separate, unauthenticated client — this must never carry the Perplexity bearer token,
