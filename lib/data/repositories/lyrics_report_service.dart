@@ -1,9 +1,10 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
-/// Lets a user flag a "가사를 찾을 수 없음" result for the developer to look into — e.g. a song
-/// that genuinely does have a 3-tier page somewhere but the LLM search couldn't turn up (see
-/// PerplexityLyricsSearchClient). Purely a mailbox: nothing in the app ever reads this back, so
-/// there's no local caching or read path here the way [SharedLyricsCache] has.
+/// Lets a user flag a lyrics-page result for the developer to look into — either "가사를 찾을 수
+/// 없음" (no [url]) or a found page that's missing lyrics or just bad ([url] set). [cacheKey] is
+/// the exact key that result lives under in the shared `lyricsPages` collection (see
+/// LyricsPageRepository.findLyricsPageUrl), so the admin dashboard can jump straight to — and
+/// fix — the right doc from a report, not just the raw title/artist.
 class LyricsReportService {
   LyricsReportService({FirebaseFirestore? firestore}) : _firestoreOverride = firestore;
 
@@ -14,14 +15,18 @@ class LyricsReportService {
 
   /// Best-effort — a failure here (offline, ...) isn't worth surfacing as an error to the user
   /// beyond "couldn't send it", since the report itself has no effect on anything they're doing.
-  Future<bool> reportMissingLyrics({
+  Future<bool> report({
     required String title,
     required String artist,
+    required String cacheKey,
+    String? url,
   }) async {
     try {
       await _firestore.collection('missingLyricsReports').add({
         'title': title,
         'artist': artist,
+        'cacheKey': cacheKey,
+        'url': url,
         'reportedAt': FieldValue.serverTimestamp(),
       });
       return true;

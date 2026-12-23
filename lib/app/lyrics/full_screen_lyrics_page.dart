@@ -41,6 +41,10 @@ class _FullScreenLyricsPageState extends State<FullScreenLyricsPage> {
   bool _lookingUp = true;
   String? _webpageUrl;
   WebViewController? _webViewController;
+  // The exact shared-cache key this result lives under — needed to report a problem with it
+  // (see LyricsReportService) since it can differ from title/artist after cover/live-version
+  // resolution.
+  String? _cacheKey;
   // Guards against a slower lookup for a *previous* song landing after a newer track change
   // already started a different one — compared when a lookup resolves, same spirit as the
   // trackKey staleness checks elsewhere in this app.
@@ -83,16 +87,21 @@ class _FullScreenLyricsPageState extends State<FullScreenLyricsPage> {
       _lookingUp = true;
       _webpageUrl = null;
       _webViewController = null;
+      _cacheKey = null;
       _reportSending = false;
       _reportSent = false;
     });
-    final url = await widget.lyricsPageRepository.findLyricsPageUrl(
+    final lookup = await widget.lyricsPageRepository.findLyricsPageUrl(
       title: _title,
       artist: _artist,
     );
     if (!mounted || _lookupToken != token) return;
+    final url = lookup.url;
     if (url == null) {
-      setState(() => _lookingUp = false);
+      setState(() {
+        _lookingUp = false;
+        _cacheKey = lookup.cacheKey;
+      });
       return;
     }
     final controller = WebViewController()
@@ -110,6 +119,7 @@ class _FullScreenLyricsPageState extends State<FullScreenLyricsPage> {
     setState(() {
       _webpageUrl = url;
       _webViewController = controller;
+      _cacheKey = lookup.cacheKey;
       _lookingUp = false;
     });
   }
@@ -140,10 +150,60 @@ class _FullScreenLyricsPageState extends State<FullScreenLyricsPage> {
   }
 
   Future<void> _reportMissing() async {
+    final cacheKey = _cacheKey;
+    if (cacheKey == null) return;
     setState(() => _reportSending = true);
-    final sent = await _reportService.reportMissingLyrics(
+    final sent = await _reportService.report(
       title: _title,
       artist: _artist,
+      cacheKey: cacheKey,
+    );
+    if (!mounted) return;
+    setState(() {
+      _reportSending = false;
+      _reportSent = sent;
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(sent ? '신고가 접수되었습니다' : '신고 접수에 실패했어요. 다시 시도해 주세요'),
+      ),
+    );
+  }
+
+  // Reachable from every successfully-found page, so a confirmation guards against an
+  // accidental tap turning a genuinely good page into a "needs admin attention" report.
+  Future<void> _reportBadPage() async {
+    final cacheKey = _cacheKey;
+    final url = _webpageUrl;
+    if (cacheKey == null || url == null) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: MetalTheme.surfaceDark,
+        title: const Text('이 페이지를 신고할까요?', style: TextStyle(color: Colors.white)),
+        content: const Text(
+          '가사가 없거나 내용이 별로인 페이지라고 운영자에게 알립니다.',
+          style: TextStyle(color: MetalTheme.textSecondary),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('취소'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('신고'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => _reportSending = true);
+    final sent = await _reportService.report(
+      title: _title,
+      artist: _artist,
+      cacheKey: cacheKey,
+      url: url,
     );
     if (!mounted) return;
     setState(() {
@@ -168,6 +228,18 @@ class _FullScreenLyricsPageState extends State<FullScreenLyricsPage> {
         foregroundColor: Colors.white,
         elevation: 0,
         title: Text(_titleAndArtist, overflow: TextOverflow.ellipsis),
+        actions: _webpageUrl != null
+            ? [
+                IconButton(
+                  tooltip: _reportSent ? '신고 접수됨' : '이 페이지 신고하기',
+                  onPressed: (_reportSending || _reportSent) ? null : _reportBadPage,
+                  icon: Icon(
+                    _reportSent ? Icons.check_circle_outline : Icons.flag_outlined,
+                    color: _reportSent ? Colors.white24 : Colors.white70,
+                  ),
+                ),
+              ]
+            : null,
       ),
       body: Container(
         decoration: const BoxDecoration(

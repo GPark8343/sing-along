@@ -97,6 +97,11 @@
   .empty, .loading { color: var(--text-muted); text-align: center; padding: 40px 0; }
   .saved { color: #7fbf7f; font-size: 12px; margin-left: 4px; }
   .failed { color: var(--danger); font-size: 12px; margin-left: 4px; }
+  section { margin-bottom: 36px; }
+  .row .oldurl {
+    color: var(--text-muted); font-size: 11.5px; margin-top: 4px; word-break: break-all;
+  }
+  .row .oldurl a { color: var(--steel); }
 </style>
 </head>
 <body>
@@ -111,17 +116,30 @@
 
 <div id="app">
   <div class="topbar">
-    <h1>가사를 찾을 수 없는 곡</h1>
+    <h1>가사 관리자</h1>
     <div>
       <span class="who" id="who"></span>
       <button class="btn-secondary" id="logoutBtn">로그아웃</button>
     </div>
   </div>
-  <div class="toolbar">
-    <button class="btn-secondary" id="refreshBtn">새로고침</button>
-    <span id="status"></span>
-  </div>
-  <div id="list"></div>
+
+  <section>
+    <div class="toolbar">
+      <strong>가사를 찾을 수 없는 곡</strong>
+      <button class="btn-secondary" id="refreshBtn">새로고침</button>
+      <span id="status"></span>
+    </div>
+    <div id="list"></div>
+  </section>
+
+  <section>
+    <div class="toolbar">
+      <strong>사용자 신고</strong>
+      <button class="btn-secondary" id="refreshReportsBtn">새로고침</button>
+      <span id="reportStatus"></span>
+    </div>
+    <div id="reportList"></div>
+  </section>
 </div>
 
 <!-- Firebase compat SDK — a plain static page, not a published Artifact, so none of the
@@ -151,6 +169,8 @@
   const whoEl = document.getElementById('who');
   const listEl = document.getElementById('list');
   const statusEl = document.getElementById('status');
+  const reportListEl = document.getElementById('reportList');
+  const reportStatusEl = document.getElementById('reportStatus');
 
   document.getElementById('loginBtn').addEventListener('click', async () => {
     errorEl.textContent = '';
@@ -165,6 +185,7 @@
 
   document.getElementById('logoutBtn').addEventListener('click', () => auth.signOut());
   document.getElementById('refreshBtn').addEventListener('click', () => loadMissing());
+  document.getElementById('refreshReportsBtn').addEventListener('click', () => loadReports());
 
   auth.onAuthStateChanged((user) => {
     if (user) {
@@ -172,6 +193,7 @@
       appEl.style.display = 'block';
       whoEl.textContent = user.email;
       loadMissing();
+      loadReports();
     } else {
       loginEl.style.display = 'block';
       appEl.style.display = 'none';
@@ -261,6 +283,102 @@
       try {
         await db.collection('lyricsPages').doc(docId).delete();
         resultEl.textContent = '삭제됨';
+        resultEl.className = 'result saved';
+        setTimeout(() => row.remove(), 600);
+      } catch (e) {
+        resultEl.textContent = '실패: ' + (e.message || e.code || e);
+        resultEl.className = 'result failed';
+        saveBtn.disabled = false;
+        deleteBtn.disabled = false;
+      }
+    });
+    return row;
+  }
+
+  // "cacheKey" is the exact key that report's result lives under in `lyricsPages` (see
+  // LyricsPageRepository in the Flutter app) — saving a fix here writes straight to that doc, so
+  // the Firestore-recheck every "가사 보기" open does (see findLyricsPageUrl) picks it up on any
+  // device that already cached the old (missing or bad) answer.
+  async function loadReports() {
+    reportListEl.innerHTML = '<div class="loading">불러오는 중...</div>';
+    reportStatusEl.textContent = '';
+    try {
+      const snapshot = await db.collection('missingLyricsReports')
+        .orderBy('reportedAt', 'desc').get();
+      if (snapshot.empty) {
+        reportListEl.innerHTML = '<div class="empty">접수된 신고가 없어요</div>';
+        return;
+      }
+      reportStatusEl.textContent = snapshot.size + '건';
+      reportListEl.innerHTML = '';
+      snapshot.forEach((doc) => {
+        reportListEl.appendChild(buildReportRow(doc.id, doc.data()));
+      });
+    } catch (e) {
+      reportListEl.innerHTML = '<div class="empty">불러오기 실패: ' + (e.message || e) + '</div>';
+    }
+  }
+
+  function buildReportRow(reportId, data) {
+    const row = document.createElement('div');
+    row.className = 'row';
+    const oldUrlHtml = data.url
+      ? `<div class="oldurl">신고된 URL: <a href="${data.url}" target="_blank" rel="noopener">${data.url}</a></div>`
+      : `<div class="oldurl">가사를 찾을 수 없음으로 신고됨</div>`;
+    row.innerHTML = `
+      <div class="meta">
+        <div class="title"></div>
+        <div class="artist"></div>
+        ${oldUrlHtml}
+        <div class="key"></div>
+      </div>
+      <div class="edit">
+        <input type="url" placeholder="수정할 URL" />
+        <button class="btn-primary save-btn">저장</button>
+        <button class="btn-secondary delete-btn">신고 무시</button>
+        <span class="result"></span>
+      </div>
+    `;
+    row.querySelector('.title').textContent = data.title || '(제목 없음)';
+    row.querySelector('.artist').textContent = data.artist || '';
+    row.querySelector('.key').textContent = data.cacheKey || '';
+    if (data.url) row.querySelector('input').value = data.url;
+    const input = row.querySelector('input');
+    const saveBtn = row.querySelector('.save-btn');
+    const deleteBtn = row.querySelector('.delete-btn');
+    const resultEl = row.querySelector('.result');
+    saveBtn.addEventListener('click', async () => {
+      const url = input.value.trim();
+      const cacheKey = data.cacheKey;
+      if (!url || !cacheKey) return;
+      saveBtn.disabled = true;
+      deleteBtn.disabled = true;
+      resultEl.textContent = '';
+      resultEl.className = 'result';
+      try {
+        // merge (not update) — the lyricsPages doc for this key should already exist (it's how
+        // the report could even happen), but this stays safe either way.
+        await db.collection('lyricsPages').doc(cacheKey).set({ url }, { merge: true });
+        await db.collection('missingLyricsReports').doc(reportId).delete();
+        resultEl.textContent = '적용됨';
+        resultEl.className = 'result saved';
+        setTimeout(() => row.remove(), 600);
+      } catch (e) {
+        resultEl.textContent = '실패: ' + (e.message || e.code || e);
+        resultEl.className = 'result failed';
+        saveBtn.disabled = false;
+        deleteBtn.disabled = false;
+      }
+    });
+    deleteBtn.addEventListener('click', async () => {
+      if (!confirm('이 신고를 무시하고 목록에서 지울까요? (곡 데이터는 바뀌지 않아요)')) return;
+      saveBtn.disabled = true;
+      deleteBtn.disabled = true;
+      resultEl.textContent = '';
+      resultEl.className = 'result';
+      try {
+        await db.collection('missingLyricsReports').doc(reportId).delete();
+        resultEl.textContent = '무시됨';
         resultEl.className = 'result saved';
         setTimeout(() => row.remove(), 600);
       } catch (e) {

@@ -17,6 +17,14 @@ typedef LyricsSearchFn = Future<LyricsSearchResult> Function({
   required String artist,
 });
 
+/// What [LyricsPageRepository.findLyricsPageUrl] resolves to: the page [url] (null if none), plus
+/// the exact [cacheKey] that result lives under in both the local Hive cache and the shared
+/// Firestore `lyricsPages` collection — a caller that wants to report a problem with this result
+/// (see LyricsReportService) needs this same key so the admin dashboard can find and fix the
+/// right doc, even when a cover/live-version resolution means it differs from the raw
+/// title/artist the caller originally asked for.
+typedef LyricsLookupResult = ({String? url, String cacheKey});
+
 /// Finds (and caches) a webpage that already shows a song's original lyrics, Korean reading,
 /// and Korean translation together.
 /// Three tiers, in order: this device's own Hive cache, the cross-device [SharedLyricsCache]
@@ -26,12 +34,15 @@ typedef LyricsSearchFn = Future<LyricsSearchResult> Function({
 /// string in [_cacheBox] means "already searched, no page found" as distinct from "never
 /// searched" (a missing key).
 ///
-/// A *local* miss is deliberately not trusted forever the way a local *found* result is: it
-/// still re-checks the shared cache every time (a plain Firestore read — no LLM cost) before
-/// giving up, specifically so a 신고하기 report followed by someone manually adding the correct
-/// URL to Firestore reaches a device that already cached its own miss, not just devices that
-/// hadn't looked yet. Only once both this device's own cache *and* the shared cache agree
-/// there's no page does a replay skip straight to "not found" without hitting the network.
+/// Neither a local miss nor a local found result is trusted forever: every explicit lookup
+/// re-checks the shared cache first (a plain Firestore read — no LLM cost), and the shared
+/// cache wins whenever it disagrees with what's cached locally. That's what lets a 신고하기
+/// report followed by an admin fix in Firestore — whether that's adding a URL for a song that
+/// had none, or correcting a wrong/bad URL on one that already had an (incorrect) answer — reach
+/// a device that already cached the old answer, not just devices that hadn't looked yet. Only
+/// when the shared cache has nothing to say (offline, or no device has reported this song yet)
+/// does this fall back to the local answer, and only when there's no local answer either does a
+/// replay pay for a fresh LLM search.
 class LyricsPageRepository {
   LyricsPageRepository({
     required this._cacheBox,
@@ -44,7 +55,7 @@ class LyricsPageRepository {
   final LyricsSearchFn? _search;
   final SharedLyricsCache? _shared;
 
-  Future<String?> findLyricsPageUrl({
+  Future<LyricsLookupResult> findLyricsPageUrl({
     required String title,
     required String artist,
   }) async {
@@ -57,24 +68,27 @@ class LyricsPageRepository {
     final lookupArtist = preResolved?.artist ?? artist;
     final key = TitleNormalizer.cacheKey(lookupTitle, lookupArtist);
     final cached = _cacheBox.get(key);
-    // A locally *found* result is trusted immediately — only a miss (or never having searched
-    // at all) falls through to re-check the shared cache below.
-    if (cached != null && cached.isNotEmpty) return cached;
     final shared = _shared;
     if (shared != null) {
       final sharedResult = await shared.find(key);
+      // The shared cache is where an admin's correction lands — whether that's turning a prior
+      // miss into a found page, or fixing a wrong/bad URL on an already-found one (see
+      // lyrics-admin.html) — so this always wins over whatever this device has cached locally
+      // when it disagrees, even on an explicit-open that already has a local answer. Just a
+      // Firestore read, never another LLM call, so re-checking it on every explicit "가사 보기"
+      // open (not the passive home-screen peek — see [peekCachedUrl]) is cheap.
       if (sharedResult != null) {
-        if (sharedResult.isNotEmpty || cached == null) {
-          await _cacheBox.put(key, sharedResult);
-        }
-        return sharedResult.isEmpty ? null : sharedResult;
+        if (sharedResult != cached) await _cacheBox.put(key, sharedResult);
+        return (url: sharedResult.isEmpty ? null : sharedResult, cacheKey: key);
       }
     }
-    // Both caches agree (or the shared one simply has nothing to add) that this device's own
-    // prior miss stands — not worth paying for another search over.
-    if (cached != null) return null;
+    // Nothing in the shared cache to compare against (offline, or no device has reported this
+    // song yet) — fall back to this device's own prior answer, if any.
+    if (cached != null) {
+      return (url: cached.isEmpty ? null : cached, cacheKey: key);
+    }
     final search = _search;
-    if (search == null) return null;
+    if (search == null) return (url: null, cacheKey: key);
     final LyricsSearchResult result;
     try {
       result = await search(title: lookupTitle, artist: lookupArtist);
@@ -82,7 +96,7 @@ class LyricsPageRepository {
       // A network/API failure isn't the same claim as "this song has no page" — only a
       // genuine search result (found or the model saying so) gets cached, so a transient
       // failure here is simply retried next time instead of sticking forever as a false miss.
-      return null;
+      return (url: null, cacheKey: key);
     }
     // The model can resolve a *different* (truer) original identity than the local heuristic
     // did — a live recording or a cover title format the regex above doesn't recognize. When it
@@ -96,13 +110,13 @@ class LyricsPageRepository {
       if (existing != null) {
         await _cacheBox.put(key, existing);
         await _cacheBox.put(resolvedKey, existing);
-        return existing.isEmpty ? null : existing;
+        return (url: existing.isEmpty ? null : existing, cacheKey: resolvedKey);
       }
     }
     await _cacheBox.put(key, result.url ?? '');
     await _cacheBox.put(resolvedKey, result.url ?? '');
     await shared?.report(resolvedKey, result.url);
-    return result.url;
+    return (url: result.url, cacheKey: resolvedKey);
   }
 
   /// Checks only *this device's own* Hive cache — synchronous, no network call of any kind, let
