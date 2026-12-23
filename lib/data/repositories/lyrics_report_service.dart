@@ -1,6 +1,8 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
+import 'report_category.dart';
+
 /// Lets a user flag a lyrics-page result for the developer to look into — either "가사를 찾을 수
 /// 없음" (no [url]) or a found page that's missing lyrics or just bad ([url] set). [cacheKey] is
 /// the exact key that result lives under in the shared `lyricsPages` collection (see
@@ -44,12 +46,17 @@ class LyricsReportService {
   /// actual `lyricsPages/[cacheKey]` doc and copies its `rawTitle`/`rawArtist` into the report
   /// too, when it has them and they differ — so the admin dashboard can see the *original*
   /// as-played metadata that led to this result, not just whatever happened to be playing at
-  /// the moment of reporting.
+  /// the moment of reporting. [category]/[description] (this reporter's own, free-form) land in
+  /// `reportDetails` alongside their identity — not on the shared `missingLyricsReports` doc,
+  /// since different reporters of the same song can pick different categories/write different
+  /// things.
   Future<bool> report({
     required String title,
     required String artist,
     required String cacheKey,
+    required ReportCategory category,
     String? url,
+    String? description,
   }) async {
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) return false;
@@ -93,6 +100,9 @@ class LyricsReportService {
               'userId': user.uid,
               'userEmail': user.email,
               'url': url,
+              'category': category.name,
+              if (description != null && description.trim().isNotEmpty)
+                'description': description.trim(),
               'reportedAt': Timestamp.now(),
             },
           ]),

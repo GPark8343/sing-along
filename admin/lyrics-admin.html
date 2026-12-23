@@ -255,6 +255,41 @@
     return { title: key.slice(0, idx), artist: key.slice(idx + 2) };
   }
 
+  // Any value that ends up inside an innerHTML template literal (rather than set via
+  // .textContent) must go through this first if it can contain reporter-controlled text — a
+  // report's url/description/rawTitle/rawArtist all come from an app user, not from us, so
+  // leaving them unescaped would let a malicious report inject markup/script into this
+  // admin-only page.
+  function escapeHtml(str) {
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  // escapeHtml only blocks markup injection (<script>, onerror=...) — it does nothing to stop a
+  // reporter-supplied url whose *scheme* is dangerous, e.g. "javascript:...", since that's valid
+  // text with no angle brackets or quotes to escape. Anything rendered as a clickable <a href>
+  // must pass this check first; a url that fails it is shown as plain (non-clickable) text instead.
+  function isSafeHttpUrl(url) {
+    try {
+      return ['http:', 'https:'].includes(new URL(url).protocol);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  // Keys match ReportCategory.name in lib/data/repositories/report_category.dart exactly.
+  const REPORT_CATEGORY_LABELS = {
+    notFoundOnPage: '화면 내에서 가사를 찾을 수 없음',
+    noLyrics: '가사가 없음',
+    wrongLyrics: '가사 내용이 다름',
+    tooManyAds: '화면 내에 광고가 너무 많음',
+    dislikeWebsite: '웹사이트가 맘에 안듬',
+  };
+
   async function loadMissing() {
     listEl.innerHTML = '<div class="loading">불러오는 중...</div>';
     statusEl.textContent = '';
@@ -439,13 +474,15 @@
     const row = document.createElement('div');
     row.className = 'row';
     const oldUrlHtml = data.url
-      ? `<div class="oldurl">신고된 URL: <a href="${data.url}" target="_blank" rel="noopener">${data.url}</a></div>`
+      ? (isSafeHttpUrl(data.url)
+          ? `<div class="oldurl">신고된 URL: <a href="${escapeHtml(data.url)}" target="_blank" rel="noopener">${escapeHtml(data.url)}</a></div>`
+          : `<div class="oldurl">신고된 URL: ${escapeHtml(data.url)}</div>`)
       : `<div class="oldurl">가사를 찾을 수 없음으로 신고됨</div>`;
     const rawBits = [];
     if (data.rawTitle) rawBits.push(data.rawTitle);
     if (data.rawArtist) rawBits.push(data.rawArtist);
     const rawHtml = rawBits.length
-      ? `<div class="oldurl">원본 메타데이터: ${rawBits.join(' - ')}</div>`
+      ? `<div class="oldurl">원본 메타데이터: ${escapeHtml(rawBits.join(' - '))}</div>`
       : '';
     const reporterCount = (data.reporterUids || []).length;
     row.innerHTML = `
@@ -470,8 +507,17 @@
     if (data.url) row.querySelector('input').value = data.url;
     db.collection('reportDetails').doc(reportId).get().then((detailDoc) => {
       const reporters = (detailDoc.data() || {}).reporters || [];
-      const emails = reporters.map((r) => r.userEmail || r.userId || '알 수 없음');
-      row.querySelector('.reporters').textContent = `신고자 ${reporterCount}명: ${emails.join(', ')}`;
+      const reportersEl = row.querySelector('.reporters');
+      if (!reporters.length) {
+        reportersEl.textContent = `신고자 ${reporterCount}명`;
+        return;
+      }
+      reportersEl.innerHTML = `신고자 ${reporterCount}명:` + reporters.map((r) => {
+        const who = escapeHtml(r.userEmail || r.userId || '알 수 없음');
+        const category = escapeHtml(REPORT_CATEGORY_LABELS[r.category] || r.category || '');
+        const desc = r.description ? ` — "${escapeHtml(r.description)}"` : '';
+        return `<div class="reporter-entry">· ${who} [${category}]${desc}</div>`;
+      }).join('');
     }).catch(() => {
       row.querySelector('.reporters').textContent = `신고자 ${reporterCount}명`;
     });
@@ -586,7 +632,7 @@
       ? '<span class="badge fixed">수정됨</span>'
       : '<span class="badge dismissed">무시됨</span>';
     const detailHtml = data.resolution === 'fixed' && data.resolvedUrl
-      ? `<div class="oldurl">적용한 URL: ${data.resolvedUrl}</div>`
+      ? `<div class="oldurl">적용한 URL: ${escapeHtml(data.resolvedUrl)}</div>`
       : '';
     // reporterUids is the same merged-per-song list the live report had — how many distinct
     // people had flagged this song by the time it was closed out, not just "1".

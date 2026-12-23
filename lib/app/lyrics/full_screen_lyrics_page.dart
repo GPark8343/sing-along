@@ -7,6 +7,7 @@ import 'package:webview_flutter/webview_flutter.dart';
 import '../../core/platform/supported_music_apps.dart';
 import '../../data/repositories/lyrics_page_repository.dart';
 import '../../data/repositories/lyrics_report_service.dart';
+import '../../data/repositories/report_category.dart';
 import '../theme/metal_theme.dart';
 
 /// Looks up (via Claude's web-search tool — see LyricsPageRepository) and shows a webpage that
@@ -147,42 +148,35 @@ class _FullScreenLyricsPageState extends State<FullScreenLyricsPage> {
     controller.runJavaScript(_scrollToLyricsJs);
   }
 
-  Future<void> _reportMissing() async {
-    final cacheKey = _cacheKey;
-    if (cacheKey == null) return;
-    setState(() => _reportSending = true);
-    final sent = await _reportService.report(
-      title: widget.title,
-      artist: widget.artist,
-      cacheKey: cacheKey,
-    );
-    if (!mounted) return;
-    setState(() {
-      _reportSending = false;
-      _reportSent = sent;
-    });
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(sent ? '신고가 접수되었습니다' : '신고 접수에 실패했어요. 다시 시도해 주세요'),
+  // Shared text-field styling for both report dialogs below.
+  Widget _descriptionField(TextEditingController controller) {
+    return TextField(
+      controller: controller,
+      maxLines: 3,
+      style: const TextStyle(color: Colors.white),
+      decoration: const InputDecoration(
+        hintText: '자세한 내용을 알려주시면 도움이 돼요 (선택)',
+        hintStyle: TextStyle(color: MetalTheme.textMuted),
+        enabledBorder: OutlineInputBorder(
+          borderSide: BorderSide(color: MetalTheme.edgeHighlight),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderSide: BorderSide(color: MetalTheme.steelBright),
+        ),
       ),
     );
   }
 
-  // Reachable from every successfully-found page, so a confirmation guards against an
-  // accidental tap turning a genuinely good page into a "needs admin attention" report.
-  Future<void> _reportBadPage() async {
+  Future<void> _reportMissing() async {
     final cacheKey = _cacheKey;
-    final url = _webpageUrl;
-    if (cacheKey == null || url == null) return;
+    if (cacheKey == null) return;
+    final descriptionController = TextEditingController();
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         backgroundColor: MetalTheme.surfaceDark,
-        title: const Text('이 페이지를 신고할까요?', style: TextStyle(color: Colors.white)),
-        content: const Text(
-          '가사가 없거나 내용이 별로인 페이지라고 운영자에게 알립니다.',
-          style: TextStyle(color: MetalTheme.textSecondary),
-        ),
+        title: const Text('가사를 못 찾았다고 신고할까요?', style: TextStyle(color: Colors.white)),
+        content: _descriptionField(descriptionController),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
@@ -201,7 +195,104 @@ class _FullScreenLyricsPageState extends State<FullScreenLyricsPage> {
       title: widget.title,
       artist: widget.artist,
       cacheKey: cacheKey,
+      category: ReportCategory.noLyrics,
+      description: descriptionController.text,
+    );
+    if (!mounted) return;
+    setState(() {
+      _reportSending = false;
+      _reportSent = sent;
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(sent ? '신고가 접수되었습니다' : '신고 접수에 실패했어요. 다시 시도해 주세요'),
+      ),
+    );
+  }
+
+  static const _foundPageCategories = [
+    ReportCategory.notFoundOnPage,
+    ReportCategory.noLyrics,
+    ReportCategory.wrongLyrics,
+    ReportCategory.tooManyAds,
+    ReportCategory.dislikeWebsite,
+  ];
+
+  // Reachable from every successfully-found page, so a confirmation (plus picking what's
+  // actually wrong) guards against an accidental tap turning a genuinely good page into a
+  // "needs admin attention" report.
+  Future<void> _reportBadPage() async {
+    final cacheKey = _cacheKey;
+    final url = _webpageUrl;
+    if (cacheKey == null || url == null) return;
+    final descriptionController = TextEditingController();
+    var selectedCategory = _foundPageCategories.first;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          backgroundColor: MetalTheme.surfaceDark,
+          title: const Text('이 페이지를 신고할까요?', style: TextStyle(color: Colors.white)),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  '무엇이 문제인가요?',
+                  style: TextStyle(color: MetalTheme.textSecondary, fontSize: 13),
+                ),
+                RadioGroup<ReportCategory>(
+                  groupValue: selectedCategory,
+                  onChanged: (value) {
+                    if (value != null) {
+                      setDialogState(() => selectedCategory = value);
+                    }
+                  },
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      for (final category in _foundPageCategories)
+                        RadioListTile<ReportCategory>(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(
+                            category.label,
+                            style: const TextStyle(color: Colors.white, fontSize: 14),
+                          ),
+                          value: category,
+                          activeColor: MetalTheme.noLyricsAccent,
+                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 8),
+                _descriptionField(descriptionController),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('취소'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('신고'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => _reportSending = true);
+    final sent = await _reportService.report(
+      title: widget.title,
+      artist: widget.artist,
+      cacheKey: cacheKey,
       url: url,
+      category: selectedCategory,
+      description: descriptionController.text,
     );
     if (!mounted) return;
     setState(() {
