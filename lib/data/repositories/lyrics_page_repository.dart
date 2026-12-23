@@ -24,7 +24,14 @@ typedef LyricsSearchFn = Future<LyricsSearchResult> Function({
 /// search itself. Cached per song (same cache key everywhere) so the same song never costs a
 /// second LLM call on this device, including when nothing was found the first time: an empty
 /// string in [_cacheBox] means "already searched, no page found" as distinct from "never
-/// searched" (a missing key), so a confirmed miss doesn't get retried on every replay either.
+/// searched" (a missing key).
+///
+/// A *local* miss is deliberately not trusted forever the way a local *found* result is: it
+/// still re-checks the shared cache every time (a plain Firestore read — no LLM cost) before
+/// giving up, specifically so a 신고하기 report followed by someone manually adding the correct
+/// URL to Firestore reaches a device that already cached its own miss, not just devices that
+/// hadn't looked yet. Only once both this device's own cache *and* the shared cache agree
+/// there's no page does a replay skip straight to "not found" without hitting the network.
 class LyricsPageRepository {
   LyricsPageRepository({
     required this._cacheBox,
@@ -50,15 +57,22 @@ class LyricsPageRepository {
     final lookupArtist = preResolved?.artist ?? artist;
     final key = TitleNormalizer.cacheKey(lookupTitle, lookupArtist);
     final cached = _cacheBox.get(key);
-    if (cached != null) return cached.isEmpty ? null : cached;
+    // A locally *found* result is trusted immediately — only a miss (or never having searched
+    // at all) falls through to re-check the shared cache below.
+    if (cached != null && cached.isNotEmpty) return cached;
     final shared = _shared;
     if (shared != null) {
       final sharedResult = await shared.find(key);
       if (sharedResult != null) {
-        await _cacheBox.put(key, sharedResult);
+        if (sharedResult.isNotEmpty || cached == null) {
+          await _cacheBox.put(key, sharedResult);
+        }
         return sharedResult.isEmpty ? null : sharedResult;
       }
     }
+    // Both caches agree (or the shared one simply has nothing to add) that this device's own
+    // prior miss stands — not worth paying for another search over.
+    if (cached != null) return null;
     final search = _search;
     if (search == null) return null;
     final LyricsSearchResult result;
@@ -95,7 +109,10 @@ class LyricsPageRepository {
   /// already know the answer for this song" read, e.g. a home-screen status badge that
   /// shouldn't itself trigger (and pay for) a search just because a song started playing.
   /// Same convention as [findLyricsPageUrl]: null means neither cache has an answer yet, an
-  /// empty string means a confirmed miss, anything else is the found URL.
+  /// empty string means a confirmed miss, anything else is the found URL. A local miss still
+  /// re-checks the shared cache (same reasoning as [findLyricsPageUrl]) so a status badge can
+  /// flip from "못 찾음" to found after a report gets manually corrected in Firestore, without
+  /// needing the user to open the song again first.
   Future<String?> peekCachedUrl({
     required String title,
     required String artist,
@@ -105,7 +122,12 @@ class LyricsPageRepository {
     final lookupArtist = preResolved?.artist ?? artist;
     final key = TitleNormalizer.cacheKey(lookupTitle, lookupArtist);
     final cached = _cacheBox.get(key);
-    if (cached != null) return cached;
-    return _shared?.find(key);
+    if (cached != null && cached.isNotEmpty) return cached;
+    final sharedResult = await _shared?.find(key);
+    if (sharedResult != null && sharedResult.isNotEmpty) {
+      await _cacheBox.put(key, sharedResult);
+      return sharedResult;
+    }
+    return cached ?? sharedResult;
   }
 }
