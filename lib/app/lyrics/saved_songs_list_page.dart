@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:hive_ce_flutter/hive_flutter.dart';
 
 import '../../data/hive/models/recent_song_entry.dart';
 import '../theme/metal_theme.dart';
@@ -12,11 +13,16 @@ class SavedSongsListPage extends StatefulWidget {
   const SavedSongsListPage({
     super.key,
     required this.songs,
+    required this.lyricsPageUrls,
     required this.onOpen,
     required this.onDelete,
   });
 
   final List<RecentSongEntry> songs;
+  // Read directly (synchronous, local-only) just to tint a tile for a song already confirmed
+  // to have no lyrics page — never touches the shared (Firestore) cache the way a real lookup
+  // would.
+  final Box<String> lyricsPageUrls;
   final void Function(RecentSongEntry entry) onOpen;
   // Removes the entry from both the recent-songs index and the lyrics cache it points at
   // (see HomePage._deleteSavedSong) — awaited before this page drops it from its own local
@@ -95,14 +101,13 @@ class _SavedSongsListPageState extends State<SavedSongsListPage> {
         elevation: 0,
         title: Text(
           '저장된 곡 (${_songs.length})',
-          style: TextStyle(
-            color: Colors.white,
-            fontSize: screenWidth * 0.05,
-          ),
+          style: TextStyle(color: Colors.white, fontSize: screenWidth * 0.05),
         ),
       ),
       body: Container(
-        decoration: const BoxDecoration(gradient: MetalTheme.backgroundGradient),
+        decoration: const BoxDecoration(
+          gradient: MetalTheme.backgroundGradient,
+        ),
         child: SafeArea(
           top: false,
           child: Column(
@@ -148,12 +153,17 @@ class _SavedSongsListPageState extends State<SavedSongsListPage> {
                             direction: DismissDirection.endToStart,
                             background: Container(
                               alignment: Alignment.centerRight,
-                              padding: const EdgeInsets.symmetric(horizontal: 20),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 20,
+                              ),
                               decoration: BoxDecoration(
                                 color: Colors.redAccent.withValues(alpha: 0.85),
                                 borderRadius: BorderRadius.circular(12),
                               ),
-                              child: const Icon(Icons.delete_outline, color: Colors.white),
+                              child: const Icon(
+                                Icons.delete_outline,
+                                color: Colors.white,
+                              ),
                             ),
                             confirmDismiss: (_) => _confirmDelete(entry),
                             onDismissed: (_) {
@@ -162,27 +172,32 @@ class _SavedSongsListPageState extends State<SavedSongsListPage> {
                             },
                             child: MetalCard(
                               padding: EdgeInsets.zero,
-                              child: ListTile(
-                                title: Text(
-                                  entry.title,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                                subtitle: entry.artist.isEmpty
-                                    ? null
-                                    : Text(
-                                        entry.artist,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(
-                                          color: MetalTheme.textSecondary,
+                              child: NoLyricsTile(
+                                flagged:
+                                    widget.lyricsPageUrls.get(entry.cacheKey) ==
+                                    '',
+                                child: ListTile(
+                                  title: Text(
+                                    entry.title,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                  subtitle: entry.artist.isEmpty
+                                      ? null
+                                      : Text(
+                                          entry.artist,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            color: MetalTheme.textSecondary,
+                                          ),
                                         ),
-                                      ),
-                                trailing: const Icon(
-                                  Icons.chevron_right,
-                                  color: MetalTheme.steel,
+                                  trailing: const Icon(
+                                    Icons.chevron_right,
+                                    color: MetalTheme.steel,
+                                  ),
+                                  onTap: () => widget.onOpen(entry),
                                 ),
-                                onTap: () => widget.onOpen(entry),
                               ),
                             ),
                           );

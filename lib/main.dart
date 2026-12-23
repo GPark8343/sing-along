@@ -89,7 +89,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     cacheBox: widget.boxes.lyricsPageUrls,
     searchClient: _perplexityApiKey.isEmpty
         ? null
-        : PerplexityLyricsSearchClient(apiKey: _perplexityApiKey).findLyricsPageUrl,
+        : PerplexityLyricsSearchClient(
+            apiKey: _perplexityApiKey,
+          ).findLyricsPageUrl,
     sharedCache: SharedLyricsCache(),
   );
   StreamSubscription<NowPlaying?>? _positionSubscription;
@@ -198,7 +200,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       if (latest == null || latest.trackKey != requestedTrackKey) {
         return; // superseded by yet another title change before this one settled
       }
-      if (latest.trackKey == _fetchedTrackKey) return; // resolved in the meantime
+      if (latest.trackKey == _fetchedTrackKey) {
+        return; // resolved in the meantime
+      }
       _fetchLyricsFor(latest);
     });
   }
@@ -297,6 +301,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final entries = widget.boxes.recentSongs.values.toList()
       ..sort((a, b) => b.playedAt.compareTo(a.playedAt));
     return entries;
+  }
+
+  // A synchronous, local-only read (same cache key the lyrics-page lookup itself uses) — just
+  // for tinting a tile, so this deliberately never touches the shared (Firestore) cache the way
+  // a real lookup would.
+  bool _confirmedNoLyrics(RecentSongEntry entry) {
+    return widget.boxes.lyricsPageUrls.get(entry.cacheKey) == '';
   }
 
   // Removes both the recent-songs index entry and the lyrics-page URL cached under the same
@@ -574,6 +585,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                             _fadeThroughRoute(
                               SavedSongsListPage(
                                 songs: _recentSongsSorted(),
+                                lyricsPageUrls: widget.boxes.lyricsPageUrls,
                                 onOpen: _openSavedLyrics,
                                 onDelete: _deleteSavedSong,
                               ),
@@ -665,25 +677,30 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           mainAxisSize: MainAxisSize.min,
           children: [
             for (final entry in recent)
-              ListTile(
-                title: Text(
-                  entry.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+              NoLyricsTile(
+                flagged: _confirmedNoLyrics(entry),
+                child: ListTile(
+                  title: Text(
+                    entry.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  subtitle: entry.artist.isEmpty
+                      ? null
+                      : Text(
+                          entry.artist,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: MetalTheme.textSecondary,
+                          ),
+                        ),
+                  trailing: const Icon(
+                    Icons.chevron_right,
+                    color: MetalTheme.steel,
+                  ),
+                  onTap: () => _openSavedLyrics(entry),
                 ),
-                subtitle: entry.artist.isEmpty
-                    ? null
-                    : Text(
-                        entry.artist,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(color: MetalTheme.textSecondary),
-                      ),
-                trailing: const Icon(
-                  Icons.chevron_right,
-                  color: MetalTheme.steel,
-                ),
-                onTap: () => _openSavedLyrics(entry),
               ),
           ],
         ),
@@ -796,27 +813,30 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             mainAxisSize: MainAxisSize.min,
             children: [
               for (final entry in results)
-                ListTile(
-                  title: Text(
-                    entry.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  subtitle: entry.artist.isEmpty
-                      ? null
-                      : Text(
-                          entry.artist,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: MetalTheme.textSecondary,
+                NoLyricsTile(
+                  flagged: _confirmedNoLyrics(entry),
+                  child: ListTile(
+                    title: Text(
+                      entry.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    subtitle: entry.artist.isEmpty
+                        ? null
+                        : Text(
+                            entry.artist,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: MetalTheme.textSecondary,
+                            ),
                           ),
-                        ),
-                  trailing: const Icon(
-                    Icons.chevron_right,
-                    color: MetalTheme.steel,
+                    trailing: const Icon(
+                      Icons.chevron_right,
+                      color: MetalTheme.steel,
+                    ),
+                    onTap: () => _openSavedLyrics(entry),
                   ),
-                  onTap: () => _openSavedLyrics(entry),
                 ),
             ],
           ),

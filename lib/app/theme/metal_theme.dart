@@ -23,6 +23,13 @@ class MetalTheme {
   static const Color textSecondary = Color(0xFFAEB3BC);
   static const Color textMuted = Color(0xFF74787F);
 
+  // Flags a song this device (or another, via the shared cache) already confirmed has no
+  // lyrics page, so it reads as "known dead end" rather than looking identical to a song that
+  // just hasn't been checked yet — a warm rust rather than a true red/error color, since this
+  // is informational, not a failure state.
+  static const Color noLyricsAccent = Color(0xFFC97A5B);
+  static const Color noLyricsBackground = Color(0x1EC97A5B);
+
   static const LinearGradient backgroundGradient = LinearGradient(
     begin: Alignment.topCenter,
     end: Alignment.bottomCenter,
@@ -102,6 +109,31 @@ class MetalCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(14),
         child: Padding(padding: padding, child: child),
       ),
+    );
+  }
+}
+
+/// Wraps a song tile to flag it as a confirmed "no lyrics page" — a warm left accent stripe
+/// plus a faint tint over the tile's own background, so it reads as "already checked, nothing
+/// there" at a glance in a list, without needing to open it to find out. A plain pass-through
+/// of [child] when [flagged] is false, so callers can use this unconditionally.
+class NoLyricsTile extends StatelessWidget {
+  const NoLyricsTile({super.key, required this.flagged, required this.child});
+
+  final bool flagged;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!flagged) return child;
+    return Container(
+      decoration: const BoxDecoration(
+        color: MetalTheme.noLyricsBackground,
+        border: Border(
+          left: BorderSide(color: MetalTheme.noLyricsAccent, width: 3),
+        ),
+      ),
+      child: child,
     );
   }
 }
