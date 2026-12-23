@@ -106,9 +106,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   // title to stop changing before committing to a fetch, the same way _fetchLyricsFor already
   // waits out a blank-artist transition below — this just generalizes that to titles too.
   Timer? _trackChangeDebounceTimer;
-  // trackKey of the most recently requested lyrics fetch — lets a fetch that's still running
-  // when a newer track change starts recognize it's now stale once it finally completes.
-  String? _latestRequestedTrackKey;
   final TextEditingController _songSearchController = TextEditingController();
   final FocusNode _songSearchFocusNode = FocusNode();
   final GlobalKey _songSearchFieldKey = GlobalKey();
@@ -170,7 +167,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       // to reappear before wiping lyrics state; if it does, this timer gets cancelled below.
       _stopDebounceTimer?.cancel();
       _stopDebounceTimer = Timer(const Duration(milliseconds: 400), () {
-        _latestRequestedTrackKey = null;
         if (!mounted) return;
         setState(() => _lyricsStatus = '');
       });
@@ -225,25 +221,17 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         nowPlaying = latest;
       }
     }
-    if (mounted) setState(() => _lyricsStatus = '가사 불러오는 중');
-    // Marks this as the current track for as long as its fetch is running — if the song
-    // changes again before it finishes (a fast skip, or several in a row), whichever fetch
-    // completes will check this before doing anything, so a slower/earlier one that resolves
-    // after a newer one has already landed can recognize it's stale instead of overwriting
-    // the now-current song's status with the one that used to be playing.
     final requestedTrackKey = nowPlaying.trackKey;
-    _latestRequestedTrackKey = requestedTrackKey;
-    // Only reads whatever's already cached (locally or shared) — never triggers (and pays for)
-    // an LLM search just because a song started playing; that only happens when the user
-    // actually opens "가사 보기".
-    final cachedUrl = await _lyricsPageRepository.peekCachedUrl(
+    _fetchedTrackKey = requestedTrackKey;
+    // A synchronous, local-only cache read — no network, no LLM call. The actual search
+    // (PerplexityLyricsSearchClient, via LyricsPageRepository.findLyricsPageUrl) only ever runs
+    // inside FullScreenLyricsPage: once when the user opens it via "가사 보기", and again on each
+    // further track change *while that screen stays open* (its own watcher subscription) — never
+    // from this home-screen status update, which just reflects whatever's already cached.
+    final cachedUrl = _lyricsPageRepository.peekCachedUrl(
       title: nowPlaying.title,
       artist: nowPlaying.artist ?? '',
     );
-    if (_latestRequestedTrackKey != requestedTrackKey) {
-      return; // superseded — drop this result
-    }
-    _fetchedTrackKey = requestedTrackKey;
     if (mounted) setState(() => _lyricsStatus = _statusFor(cachedUrl));
     await _recordRecentSong(nowPlaying);
   }

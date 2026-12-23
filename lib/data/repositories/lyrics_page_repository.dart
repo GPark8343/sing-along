@@ -105,29 +105,23 @@ class LyricsPageRepository {
     return result.url;
   }
 
-  /// Checks only the local and shared caches — never calls the LLM — for a passive "do we
-  /// already know the answer for this song" read, e.g. a home-screen status badge that
-  /// shouldn't itself trigger (and pay for) a search just because a song started playing.
-  /// Same convention as [findLyricsPageUrl]: null means neither cache has an answer yet, an
-  /// empty string means a confirmed miss, anything else is the found URL. A local miss still
-  /// re-checks the shared cache (same reasoning as [findLyricsPageUrl]) so a status badge can
-  /// flip from "못 찾음" to found after a report gets manually corrected in Firestore, without
-  /// needing the user to open the song again first.
-  Future<String?> peekCachedUrl({
+  /// Checks only *this device's own* Hive cache — synchronous, no network call of any kind, let
+  /// alone the LLM — for a passive "do we already know the answer for this song" read used by
+  /// the home screen's status badge on every track change. Deliberately doesn't also re-check
+  /// the shared cache the way [findLyricsPageUrl] does: that would mean every song that starts
+  /// playing fires a Firestore read automatically, which is exactly the kind of "search runs on
+  /// its own, without the user asking" behavior this app avoids — an admin's manual fix shows up
+  /// here once the user actually opens "가사 보기" for that song (which does recheck), not before.
+  /// Same convention as [findLyricsPageUrl]: null means never searched, empty string a confirmed
+  /// miss, anything else the found URL.
+  String? peekCachedUrl({
     required String title,
     required String artist,
-  }) async {
+  }) {
     final preResolved = TitleNormalizer.resolveCoverOriginal(title);
     final lookupTitle = preResolved?.title ?? title;
     final lookupArtist = preResolved?.artist ?? artist;
     final key = TitleNormalizer.cacheKey(lookupTitle, lookupArtist);
-    final cached = _cacheBox.get(key);
-    if (cached != null && cached.isNotEmpty) return cached;
-    final sharedResult = await _shared?.find(key);
-    if (sharedResult != null && sharedResult.isNotEmpty) {
-      await _cacheBox.put(key, sharedResult);
-      return sharedResult;
-    }
-    return cached ?? sharedResult;
+    return _cacheBox.get(key);
   }
 }
