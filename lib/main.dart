@@ -1,14 +1,21 @@
 import 'dart:async';
 
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 
+import 'app/auth/auth_gate.dart';
 import 'app/lyrics/full_screen_lyrics_page.dart';
+import 'app/lyrics/my_reports_page.dart';
 import 'app/lyrics/saved_songs_list_page.dart';
+import 'app/lyrics/song_tile.dart';
 import 'app/onboarding/permission_screen.dart';
 import 'app/theme/metal_theme.dart';
+import 'core/config/google_auth_config.dart';
 import 'core/platform/notification_bridge.dart';
+import 'core/platform/supported_music_apps.dart';
 import 'core/text/title_normalizer.dart';
 import 'data/api/perplexity_lyrics_search_client.dart';
 import 'data/hive/hive_bootstrap.dart';
@@ -30,6 +37,12 @@ void main() async {
   // secret the way an API key is; access is enforced through Firestore security rules, not by
   // hiding this), so no define/env plumbing needed the way the LLM provider keys get.
   await Firebase.initializeApp();
+  // Must run exactly once, before any other GoogleSignIn call — see AuthGate/LoginPage. Skipped
+  // entirely (leaving only email/password sign-in available) when the define isn't supplied, the
+  // same "feature unavailable, not an error" convention as the Perplexity key above.
+  if (googleWebClientId.isNotEmpty) {
+    await GoogleSignIn.instance.initialize(serverClientId: googleWebClientId);
+  }
   // Every screen shares the same MetalTheme.base background, so this is set once globally
   // rather than per-page — otherwise the system nav bar defaults to its own light/gray chrome,
   // which stands out against this app's dark theme.
@@ -58,7 +71,7 @@ class SingAlongApp extends StatelessWidget {
     return MaterialApp(
       title: 'sing-along',
       theme: MetalTheme.themeData(),
-      home: HomePage(boxes: boxes),
+      home: AuthGate(boxes: boxes),
     );
   }
 }
@@ -76,13 +89,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   PermissionStatus _permissionStatus = const PermissionStatus(
     notificationAccessGranted: false,
   );
-  // Starts true since the app is always launched into the foreground; kept in sync with
-  // AppLifecycleState.resumed (a Navigator push within this same app, like the full-screen
-  // lyrics page, never changes this — only actually leaving the app does).
-  bool _isAppVisible = true;
-  // trackKey the currently-held lyrics actually correspond to — lets a catch-up fetch tell
-  // whether it's already up to date with what's playing before firing.
-  String? _fetchedTrackKey;
+  bool _signingOut = false;
   NowPlaying? _nowPlaying;
   late final NowPlayingWatcher _watcher;
   late final LyricsPageRepository _lyricsPageRepository = LyricsPageRepository(
@@ -95,21 +102,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     sharedCache: SharedLyricsCache(),
   );
   StreamSubscription<NowPlaying?>? _positionSubscription;
-  StreamSubscription<NowPlaying?>? _trackChangeSubscription;
-  String _lyricsStatus = '';
-  Timer? _stopDebounceTimer;
-  // Some apps settle on a track's real title in stages — a short/partial string first, then
-  // the full one a moment later (e.g. "Usseewa" then "うっせぇわ - Usseewa") — each of which is
-  // a genuinely different trackKey (title alone, see NowPlaying.trackKey), so without this a
-  // single song play was fetching AND caching twice under two different keys, leaving two
-  // separate "최근 들은 곡" entries for what's really one song. Debouncing here waits for the
-  // title to stop changing before committing to a fetch, the same way _fetchLyricsFor already
-  // waits out a blank-artist transition below — this just generalizes that to titles too.
-  Timer? _trackChangeDebounceTimer;
-  final TextEditingController _songSearchController = TextEditingController();
-  final FocusNode _songSearchFocusNode = FocusNode();
-  final GlobalKey _songSearchFieldKey = GlobalKey();
-  String _songSearchQuery = '';
 
   @override
   void initState() {
@@ -120,130 +112,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       if (!mounted) return;
       setState(() => _nowPlaying = event);
     });
-    _trackChangeSubscription = _watcher.trackChanges.listen(_onTrackChanged);
     _refreshStatus();
-    // The keyboard covers the bottom of the screen when the search field is focused, hiding
-    // the results list right below it. Two things fix that together: collapsing the "현재 재생
-    // 중" card and "가사 보기" button (below) frees up most of the space the keyboard would
-    // otherwise eat into, and scrolling the field to the top of the viewport (instead of the
-    // default "just barely visible" alignment) uses whatever room is left as efficiently as
-    // possible. Note: whether the card/button actually collapse is driven by keyboard
-    // visibility (MediaQuery.viewInsets.bottom in build()), not by focus — dismissing the
-    // keyboard via the system back button/gesture hides the IME without clearing Flutter's
-    // FocusNode.hasFocus, so a focus-driven collapse would get stuck collapsed forever with no
-    // way to trigger it back open.
-    _songSearchFocusNode.addListener(() {
-      if (!_songSearchFocusNode.hasFocus) return;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        final fieldContext = _songSearchFieldKey.currentContext;
-        if (fieldContext == null) return;
-        Scrollable.ensureVisible(
-          fieldContext,
-          alignment: 0.0,
-          duration: const Duration(milliseconds: 250),
-          curve: Curves.easeOut,
-        );
-      });
-    });
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _positionSubscription?.cancel();
-    _trackChangeSubscription?.cancel();
-    _stopDebounceTimer?.cancel();
-    _trackChangeDebounceTimer?.cancel();
-    _songSearchController.dispose();
-    _songSearchFocusNode.dispose();
     super.dispose();
-  }
-
-  Future<void> _onTrackChanged(NowPlaying? nowPlaying) async {
-    if (nowPlaying == null) {
-      // A brief "nothing playing" blip — some apps momentarily clear their MediaSession
-      // metadata while the user is seeking, which reads identically to "playback stopped" —
-      // shouldn't be treated the same as it actually stopping. Wait a beat for a real track
-      // to reappear before wiping lyrics state; if it does, this timer gets cancelled below.
-      _stopDebounceTimer?.cancel();
-      _stopDebounceTimer = Timer(const Duration(milliseconds: 400), () {
-        if (!mounted) return;
-        setState(() => _lyricsStatus = '');
-      });
-      return;
-    }
-    _stopDebounceTimer?.cancel();
-    // The app isn't visible right now — there's nobody to show a fetch to, so skip the API
-    // calls and Hive cache write entirely rather than quietly accumulating data for songs the
-    // user never actually looked at. Whatever's playing when the app becomes visible again
-    // gets caught up then (see _catchUpLyricsIfNeeded), so nothing is permanently missed.
-    if (!_isAppVisible) return;
-    // Some apps' MediaSession metadata briefly glitches mid-playback (a position that jumps to
-    // equal the duration, a transient blank state) — that resets trackChanges' own dedup (see
-    // NowPlaying.trackKey), so the exact same, already-resolved song can fire *another* "track
-    // changed" event. Nothing to resend here (no overlay to keep in sync) — just skip re-fetching.
-    if (nowPlaying.trackKey == _fetchedTrackKey) return;
-    // Wait out any further title changes before actually fetching — see
-    // _trackChangeDebounceTimer's own comment for why a single song can otherwise trigger this
-    // twice. Reads _nowPlaying (kept fresh by the position stream, independent of this trackKey
-    // check) at fire time rather than the possibly-stale `nowPlaying` captured here, so a title
-    // that settles within the debounce window is picked up automatically.
-    final requestedTrackKey = nowPlaying.trackKey;
-    _trackChangeDebounceTimer?.cancel();
-    _trackChangeDebounceTimer = Timer(const Duration(milliseconds: 500), () {
-      if (!_isAppVisible) return; // app got backgrounded while this was waiting
-      final latest = _nowPlaying;
-      if (latest == null || latest.trackKey != requestedTrackKey) {
-        return; // superseded by yet another title change before this one settled
-      }
-      if (latest.trackKey == _fetchedTrackKey) {
-        return; // resolved in the meantime
-      }
-      _fetchLyricsFor(latest);
-    });
-  }
-
-  Future<void> _fetchLyricsFor(NowPlaying nowPlaying) async {
-    if (nowPlaying.artist == null || nowPlaying.artist!.trim().isEmpty) {
-      // Some apps report the title a beat before the artist tag finishes populating — fetching
-      // (and caching!) immediately on a blank artist creates a second, wrongly-keyed cache
-      // entry for what's really the same song once the artist does arrive a moment later, and
-      // that stray entry's own search (with nothing to narrow it down) is far more likely to
-      // land on a completely different, unrelated "same title" song. A short wait lets a
-      // same-track update with the real artist attached replace this one before anything is
-      // fetched or written to the cache at all.
-      await Future.delayed(const Duration(milliseconds: 600));
-      final latest = _nowPlaying;
-      if (latest != null &&
-          latest.trackKey == nowPlaying.trackKey &&
-          latest.artist != null &&
-          latest.artist!.trim().isNotEmpty) {
-        nowPlaying = latest;
-      }
-    }
-    final requestedTrackKey = nowPlaying.trackKey;
-    _fetchedTrackKey = requestedTrackKey;
-    // A synchronous, local-only cache read — no network, no LLM call. The actual search
-    // (PerplexityLyricsSearchClient, via LyricsPageRepository.findLyricsPageUrl) only ever runs
-    // inside FullScreenLyricsPage: once when the user opens it via "가사 보기", and again on each
-    // further track change *while that screen stays open* (its own watcher subscription) — never
-    // from this home-screen status update, which just reflects whatever's already cached.
-    final cachedUrl = _lyricsPageRepository.peekCachedUrl(
-      title: nowPlaying.title,
-      artist: nowPlaying.artist ?? '',
-    );
-    if (mounted) setState(() => _lyricsStatus = _statusFor(cachedUrl));
-    await _recordRecentSong(nowPlaying);
-  }
-
-  // Called whenever the app just became visible — if track changes were being skipped while
-  // it wasn't, this fetches for whatever's actually playing right now instead of waiting for
-  // the *next* track change (which might be minutes away, or never, if the same song keeps
-  // playing).
-  Future<void> _catchUpLyricsIfNeeded() async {
-    final current = _nowPlaying;
-    if (current == null || current.trackKey == _fetchedTrackKey) return;
-    await _fetchLyricsFor(current);
   }
 
   // The "최근 들은 곡" section on the home screen only ever shows this many — but the box
@@ -254,19 +130,22 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   // meant to be reached in normal use.
   static const int _recentSongsStorageCap = 500;
 
-  // Keyed by the same cache key the lyrics box uses, so replaying a song updates its position
-  // in the list instead of adding a duplicate. Only title/artist are duplicated here — the
-  // actual lyrics are looked up fresh (via Claude) whenever the user opens one.
-  Future<void> _recordRecentSong(NowPlaying nowPlaying) async {
-    final key = TitleNormalizer.cacheKey(
-      nowPlaying.title,
-      nowPlaying.artist ?? '',
-    );
+  // Only called from an explicit "가사 보기" open (current-song or a saved entry) — never just
+  // because a song played in the background, so "최근 들은 곡" really means "곡을 열어본 적 있는
+  // 곡", not every track the notification listener happened to see go by. Keyed by the same
+  // cache key the lyrics box uses, so reopening a song updates its position in the list instead
+  // of adding a duplicate. Only title/artist are duplicated here — the actual lyrics are looked
+  // up fresh (via the LLM search) whenever the user opens one.
+  Future<void> _recordRecentSong({
+    required String title,
+    required String artist,
+  }) async {
+    final key = TitleNormalizer.cacheKey(title, artist);
     await widget.boxes.recentSongs.put(
       key,
       RecentSongEntry(
-        title: nowPlaying.title,
-        artist: nowPlaying.artist ?? '',
+        title: title,
+        artist: artist,
         cacheKey: key,
         playedAt: DateTime.now(),
       ),
@@ -291,13 +170,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     return entries;
   }
 
-  // A synchronous, local-only read (same cache key the lyrics-page lookup itself uses) — just
-  // for tinting a tile, so this deliberately never touches the shared (Firestore) cache the way
-  // a real lookup would.
-  bool _confirmedNoLyrics(RecentSongEntry entry) {
-    return widget.boxes.lyricsPageUrls.get(entry.cacheKey) == '';
-  }
-
   // Removes both the recent-songs index entry and the lyrics-page URL cached under the same
   // key — a wrong/duplicate match (e.g. a cover mis-attributed to the wrong artist, saved as a
   // separate entry from the correct one) would otherwise sit in "저장된 곡" forever, since
@@ -308,26 +180,29 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (mounted) setState(() {});
   }
 
-  // Case-insensitive substring match on title (and artist, so searching "novelbright" finds
-  // their songs too even if the query doesn't match any title) — across every song this device
-  // has ever played, not just the "최근 들은 곡" shortlist.
-  List<RecentSongEntry> _searchRecentSongs(String query) {
-    final needle = query.trim().toLowerCase();
-    if (needle.isEmpty) return const [];
-    return _recentSongsSorted()
-        .where(
-          (entry) =>
-              entry.title.toLowerCase().contains(needle) ||
-              entry.artist.toLowerCase().contains(needle),
-        )
-        .toList();
-  }
-
   // Opens the Claude-found lyrics webpage for a saved song — a one-shot lookup for this exact
   // title/artist (no watcher: this song may not even be what's currently playing, if anything
   // is), independent of whatever's live on the home screen's own "현재 재생 중" card.
+  Future<void> _signOut() async {
+    setState(() => _signingOut = true);
+    try {
+      // A harmless no-op if this account never went through Google in the first place —
+      // clearing it too means the account picker shows up again next time, instead of silently
+      // re-authenticating as whoever's still remembered.
+      if (googleWebClientId.isNotEmpty) {
+        await GoogleSignIn.instance.signOut();
+      }
+      await FirebaseAuth.instance.signOut();
+      // No need to reset _signingOut on success — AuthGate swaps this whole page out for
+      // LoginPage as soon as the sign-out above fires its authStateChanges event.
+    } catch (_) {
+      if (mounted) setState(() => _signingOut = false);
+    }
+  }
+
   Future<void> _openSavedLyrics(RecentSongEntry entry) async {
-    _songSearchFocusNode.unfocus();
+    await _recordRecentSong(title: entry.title, artist: entry.artist);
+    if (!mounted) return;
     await Navigator.of(context).push(
       _fadeThroughRoute(
         FullScreenLyricsPage(
@@ -337,43 +212,55 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         ),
       ),
     );
-    _songSearchFocusNode.unfocus();
   }
 
   Future<void> _showLyricsForCurrentSong() async {
     final nowPlaying = _nowPlaying;
     if (nowPlaying == null) return;
-    _songSearchFocusNode.unfocus();
+    // Only record (and let FullScreenLyricsPage actually search) for a supported app — otherwise
+    // this song lands in "나의 가사 리스트" despite never having had its lyrics looked up, and
+    // reopening it from there later has no packageName to re-check against (a saved entry is
+    // trusted as "already validated" — see FullScreenLyricsPage), silently bypassing the block.
+    if (SupportedMusicApps.isSupported(nowPlaying.packageName)) {
+      await _recordRecentSong(
+        title: nowPlaying.title,
+        artist: nowPlaying.artist ?? '',
+      );
+    }
+    if (!mounted) return;
     await Navigator.of(context).push(
       _fadeThroughRoute(
         FullScreenLyricsPage(
           lyricsPageRepository: _lyricsPageRepository,
           title: nowPlaying.title,
           artist: nowPlaying.artist ?? '',
-          watcher: _watcher,
+          packageName: nowPlaying.packageName,
         ),
       ),
     );
-    _songSearchFocusNode.unfocus();
   }
 
-  // [cachedUrl]: null = neither cache has an answer for this song yet (never looked up), an
-  // empty string = a confirmed miss, anything else = the cached lyrics-page URL.
-  String _statusFor(String? cachedUrl) {
-    if (cachedUrl == null) return '';
-    if (cachedUrl.isEmpty) return '가사를 찾을 수 없음';
-    return '가사 로드됨';
+  // Opens the full saved-songs index (its own search field narrows it down — see
+  // SavedSongsListPage) — shared by the "최근 들은 곡" header tap, since the home screen no
+  // longer has its own separate search field/count button for this.
+  void _openSavedSongsList() {
+    Navigator.of(context).push(
+      _fadeThroughRoute(
+        SavedSongsListPage(
+          songs: _recentSongsSorted(),
+          onOpen: _openSavedLyrics,
+          onDelete: _deleteSavedSong,
+        ),
+      ),
+    );
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    final wasVisible = _isAppVisible;
-    _isAppVisible = state == AppLifecycleState.resumed;
     if (state == AppLifecycleState.resumed) {
       // Notification access is granted through a system Settings screen, not a runtime
       // dialog, so re-check status whenever the user comes back to the app.
       _refreshStatus();
-      if (!wasVisible) _catchUpLyricsIfNeeded();
     }
   }
 
@@ -399,436 +286,263 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final screenWidth = MediaQuery.of(context).size.width;
     const titleRatio = 0.0611; // 22/360
     const sectionIconRatio = 0.05; // 18/360
-    const statusTextRatio = 0.0333; // 12/360
-    // Driven by actual keyboard visibility rather than the search field's focus state — the
-    // system back button/gesture hides the IME without clearing Flutter's focus, so a
-    // focus-driven flag would get stuck collapsed with no way to bring the card/button back.
-    final keyboardOpen = MediaQuery.of(context).viewInsets.bottom > 0;
-    return Scaffold(
-      appBar: AppBar(
-        title: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.graphic_eq,
-              size: screenWidth * titleRatio,
-              color: MetalTheme.steelBright,
-            ),
-            const SizedBox(width: 8),
-            // A flat title read plain against the same gradient every other screen already
-            // has — a brushed-chrome shine across the letters (light -> bright -> light)
-            // reads as a wordmark instead of a label, matching the rest of the metal look.
-            ShaderMask(
-              shaderCallback: (bounds) => const LinearGradient(
-                colors: [
-                  MetalTheme.steelBright,
-                  MetalTheme.textPrimary,
-                  MetalTheme.steel,
-                ],
-                stops: [0.0, 0.55, 1.0],
-              ).createShader(bounds),
-              child: Text(
-                'sing-along',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: screenWidth * titleRatio,
-                  letterSpacing: 1.4,
-                  fontWeight: FontWeight.w800,
+    // Blocks the system back gesture/button too while signing out — there's nothing sensible
+    // for it to do here except let the sign-out finish and land on LoginPage, same as every
+    // other control on this screen during this window (see the AbsorbPointer below).
+    return PopScope(
+      canPop: !_signingOut,
+      child: Scaffold(
+        appBar: AppBar(
+          title: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.graphic_eq,
+                size: screenWidth * titleRatio,
+                color: MetalTheme.steelBright,
+              ),
+              const SizedBox(width: 8),
+              // A flat title read plain against the same gradient every other screen already
+              // has — a brushed-chrome shine across the letters (light -> bright -> light)
+              // reads as a wordmark instead of a label, matching the rest of the metal look.
+              ShaderMask(
+                shaderCallback: (bounds) => const LinearGradient(
+                  colors: [
+                    MetalTheme.steelBright,
+                    MetalTheme.textPrimary,
+                    MetalTheme.steel,
+                  ],
+                  stops: [0.0, 0.55, 1.0],
+                ).createShader(bounds),
+                child: Text(
+                  'sing-along',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: screenWidth * titleRatio,
+                    letterSpacing: 1.4,
+                    fontWeight: FontWeight.w800,
+                  ),
                 ),
               ),
+            ],
+          ),
+          actions: [
+            IconButton(
+              tooltip: '로그아웃',
+              icon: _signingOut
+                  ? const SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: MetalTheme.textMuted,
+                      ),
+                    )
+                  : const Icon(Icons.logout),
+              onPressed: _signingOut ? null : _signOut,
             ),
           ],
         ),
-      ),
-      body: Container(
-        decoration: const BoxDecoration(
-          gradient: MetalTheme.backgroundGradient,
-        ),
-        child: SafeArea(
-          child: SingleChildScrollView(
-            // Extra bottom padding matching the keyboard's height, so there's always enough
-            // scroll room to bring the search field (and the results just below it) above the
-            // keyboard — without this, a short results list can't be scrolled far enough
-            // because the content simply runs out before the field reaches the top.
-            padding: EdgeInsets.fromLTRB(
-              16,
-              16,
-              16,
-              16 + MediaQuery.of(context).viewInsets.bottom,
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                PermissionOnboarding(
-                  status: _permissionStatus,
-                  onRequestNotificationAccess: () async {
-                    await NotificationBridge.openNotificationListenerSettings();
-                  },
-                ),
-                // Tighter when the permission section above is already collapsed to its
-                // compact granted-row form (the common case) than when it's still showing full
-                // cards.
-                SizedBox(height: _permissionStatus.allGranted ? 12 : 24),
-                // Collapsed while the search field is focused — the keyboard eats roughly half
-                // the screen at that point, and this is by far the biggest reclaimable chunk of
-                // space, leaving much more room for the results list to actually show above it.
-                AnimatedSize(
-                  duration: const Duration(milliseconds: 200),
-                  curve: Curves.easeOut,
-                  alignment: Alignment.topCenter,
-                  child: keyboardOpen
-                      ? const SizedBox(width: double.infinity)
-                      : Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
+        body: Stack(
+          children: [
+            Container(
+              decoration: const BoxDecoration(
+                gradient: MetalTheme.backgroundGradient,
+              ),
+              child: SafeArea(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      PermissionOnboarding(
+                        status: _permissionStatus,
+                        onRequestNotificationAccess: () async {
+                          await NotificationBridge.openNotificationListenerSettings();
+                        },
+                      ),
+                      // Tighter when the permission section above is already collapsed to its
+                      // compact granted-row form (the common case) than when it's still showing full
+                      // cards.
+                      SizedBox(height: _permissionStatus.allGranted ? 12 : 24),
+                      MetalCard(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            MetalCard(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(
-                                    children: [
-                                      Icon(
-                                        Icons.graphic_eq,
-                                        size: screenWidth * sectionIconRatio,
-                                        color: MetalTheme.steel,
-                                      ),
-                                      const SizedBox(width: 8),
-                                      Text(
-                                        '현재 재생 중',
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .titleMedium
-                                            ?.copyWith(letterSpacing: 0.3),
-                                      ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 10),
-                                  if (_nowPlaying == null)
-                                    const Text(
-                                      '감지된 곡이 없습니다 — 다른 앱에서 음악을 재생해보세요',
-                                      style: TextStyle(
-                                        color: MetalTheme.textSecondary,
-                                      ),
-                                    )
-                                  else ...[
-                                    Text(
-                                      _nowPlaying!.title,
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .bodyLarge
-                                          ?.copyWith(
-                                            fontWeight: FontWeight.w600,
-                                          ),
-                                    ),
-                                    Text(
-                                      _nowPlaying!.artist ?? '',
-                                      style: const TextStyle(
-                                        color: MetalTheme.textSecondary,
-                                      ),
-                                    ),
-                                    Text(
-                                      '${(_nowPlaying!.positionMs / 1000).toStringAsFixed(0)}s / '
-                                      '${(_nowPlaying!.durationMs / 1000).toStringAsFixed(0)}s',
-                                      style: const TextStyle(
-                                        color: MetalTheme.textMuted,
-                                      ),
-                                    ),
-                                    if (_lyricsStatus.isNotEmpty) ...[
-                                      const SizedBox(height: 4),
-                                      Text(
-                                        _lyricsStatus,
-                                        style: TextStyle(
-                                          color: MetalTheme.steelBright,
-                                          fontSize:
-                                              screenWidth * statusTextRatio,
-                                        ),
-                                      ),
-                                    ],
-                                  ],
-                                ],
-                              ),
+                            Row(
+                              children: [
+                                Icon(
+                                  Icons.graphic_eq,
+                                  size: screenWidth * sectionIconRatio,
+                                  color: MetalTheme.steel,
+                                ),
+                                const SizedBox(width: 8),
+                                Text(
+                                  '현재 재생 중',
+                                  style: Theme.of(context).textTheme.titleMedium
+                                      ?.copyWith(letterSpacing: 0.3),
+                                ),
+                              ],
                             ),
-                            const SizedBox(height: 24),
-                            if (_nowPlaying != null)
-                              MetalButton(
-                                icon: Icons.lyrics_outlined,
-                                label: '가사 보기',
-                                onPressed: _showLyricsForCurrentSong,
+                            const SizedBox(height: 10),
+                            if (_nowPlaying == null)
+                              const Text(
+                                '감지된 곡이 없습니다 — 다른 앱에서 음악을 재생해보세요',
+                                style: TextStyle(
+                                  color: MetalTheme.textSecondary,
+                                ),
+                              )
+                            else if (!SupportedMusicApps.isSupported(_nowPlaying!.packageName))
+                              Text(
+                                '지원하지 않는 앱에서 재생 중이에요 — '
+                                '${SupportedMusicApps.displayNames.join(', ')}만 지원해요',
+                                style: const TextStyle(
+                                  color: MetalTheme.textSecondary,
+                                ),
+                              )
+                            else ...[
+                              Text(
+                                _nowPlaying!.title,
+                                style: Theme.of(context).textTheme.bodyLarge
+                                    ?.copyWith(fontWeight: FontWeight.w600),
                               ),
-                            const SizedBox(height: 20),
+                              Text(
+                                _nowPlaying!.artist ?? '',
+                                style: const TextStyle(
+                                  color: MetalTheme.textSecondary,
+                                ),
+                              ),
+                            ],
                           ],
                         ),
-                ),
-                const SizedBox(height: 12),
-                _buildSongSearchField(context),
-                const SizedBox(height: 10),
-                Material(
-                  color: Colors.transparent,
-                  borderRadius: BorderRadius.circular(10),
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(10),
-                    onTap: widget.boxes.recentSongs.isEmpty
-                        ? null
-                        : () => Navigator.of(context).push(
-                            _fadeThroughRoute(
-                              SavedSongsListPage(
-                                songs: _recentSongsSorted(),
-                                lyricsPageUrls: widget.boxes.lyricsPageUrls,
-                                onOpen: _openSavedLyrics,
-                                onDelete: _deleteSavedSong,
-                              ),
-                            ),
-                          ),
-                    // At least a 48dp-tall tap target (Android's own minimum touch target
-                    // guideline) — the plain underlined text this replaced measured barely
-                    // more than the text glyphs themselves, too small and fiddly to tap
-                    // reliably.
-                    child: Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.symmetric(
-                        vertical: 12,
-                        horizontal: 4,
                       ),
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(
-                          color: MetalTheme.edgeHighlight,
-                          width: 0.6,
+                      const SizedBox(height: 24),
+                      if (_nowPlaying != null &&
+                          SupportedMusicApps.isSupported(_nowPlaying!.packageName))
+                        MetalButton(
+                          icon: Icons.lyrics_outlined,
+                          label: '가사 보기',
+                          onPressed: _showLyricsForCurrentSong,
+                        ),
+                      const SizedBox(height: 20),
+                      ..._buildRecentSongsSection(context),
+                      const SizedBox(height: 24),
+                      InkWell(
+                        borderRadius: BorderRadius.circular(8),
+                        onTap: () => Navigator.of(context).push(
+                          _fadeThroughRoute(const MyReportsPage()),
+                        ),
+                        child: const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 4),
+                          child: Row(
+                            children: [
+                              Icon(Icons.flag_outlined, color: MetalTheme.textMuted, size: 18),
+                              SizedBox(width: 8),
+                              Text(
+                                '내가 신고한 목록',
+                                style: TextStyle(color: MetalTheme.textSecondary),
+                              ),
+                              Spacer(),
+                              Icon(Icons.chevron_right, color: MetalTheme.textMuted, size: 18),
+                            ],
+                          ),
                         ),
                       ),
-                      child: Row(
-                        children: [
-                          Icon(
-                            Icons.library_music_outlined,
-                            color: MetalTheme.steel,
-                            size: screenWidth * sectionIconRatio,
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              '총 ${widget.boxes.recentSongs.length}곡 저장됨',
-                              style: TextStyle(
-                                color: MetalTheme.textSecondary,
-                                fontSize: screenWidth * statusTextRatio * 1.15,
-                              ),
-                            ),
-                          ),
-                          Icon(
-                            Icons.chevron_right,
-                            color: MetalTheme.steel,
-                            size: screenWidth * sectionIconRatio,
-                          ),
-                        ],
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            // Blocks every control on the screen below it (not just the logout button itself)
+            // while signing out — whatever the user does here, it should just resolve to
+            // AuthGate swapping this page for LoginPage once the sign-out finishes, not let a
+            // stray tap on something else race against that.
+            if (_signingOut)
+              Positioned.fill(
+                child: AbsorbPointer(
+                  child: Container(
+                    color: Colors.black54,
+                    child: const Center(
+                      child: CircularProgressIndicator(
+                        color: MetalTheme.steelBright,
                       ),
                     ),
                   ),
                 ),
-                if (_songSearchQuery.trim().isNotEmpty)
-                  ..._buildSearchResultsSection(context)
-                else
-                  ..._buildRecentSongsSection(context),
-              ],
-            ),
-          ),
+              ),
+          ],
         ),
       ),
     );
   }
 
   // Hidden entirely until there's at least one song to show — an empty "최근 들은 곡" card on
-  // first run would just be clutter with nothing useful in it.
+  // first run would just be clutter with nothing useful in it. The header itself opens the full
+  // saved-songs index (see SavedSongsListPage, which has its own search field) — this used to
+  // be a separate "총 N곡 저장됨" button below a now-removed home-screen search field; folded in
+  // here instead since that was the only other way to reach the full list.
   List<Widget> _buildRecentSongsSection(BuildContext context) {
     final recent = _recentSongsSorted().take(_recentSongsDisplayCount).toList();
     if (recent.isEmpty) return const [];
+    // Same 360dp-reference ratio pattern as the rest of this screen — every size here scales
+    // with the actual screen width instead of staying a fixed dp/pt number on every device.
+    final screenWidth = MediaQuery.of(context).size.width;
+    const sectionGapRatio = 0.0667; // 24/360
+    const headerIconGapRatio = 0.0222; // 8/360
+    const headerIconRatio = 0.05; // 18/360
+    // Wider than the icon/text gap above it — this is the gap between the tappable header and
+    // the card of tiles below, which reads as a tighter visual grouping than the open space
+    // above the header the smaller ratio would give it.
+    const headerCardGapRatio = 0.0444; // 16/360
+    const tileIconRatio = 0.0667; // 24/360
+    const titleFontRatio = 0.0444; // 16/360
+    const subtitleFontRatio = 0.0389; // 14/360
     return [
-      const SizedBox(height: 24),
-      Row(
-        children: [
-          Icon(
-            Icons.history,
-            size: MediaQuery.of(context).size.width * 0.05,
-            color: MetalTheme.steel,
-          ),
-          const SizedBox(width: 8),
-          Text(
-            '최근 들은 곡',
-            style: Theme.of(
-              context,
-            ).textTheme.titleMedium?.copyWith(letterSpacing: 0.3),
-          ),
-        ],
+      SizedBox(height: screenWidth * sectionGapRatio),
+      InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: _openSavedSongsList,
+        child: Row(
+          children: [
+            Icon(
+              Icons.history,
+              size: screenWidth * headerIconRatio,
+              color: MetalTheme.steel,
+            ),
+            SizedBox(width: screenWidth * headerIconGapRatio),
+            Text(
+              '나의 가사 리스트',
+              style: Theme.of(
+                context,
+              ).textTheme.titleMedium?.copyWith(letterSpacing: 0.3),
+            ),
+            const Spacer(),
+            Icon(
+              Icons.chevron_right,
+              size: screenWidth * headerIconRatio,
+              color: MetalTheme.steel,
+            ),
+          ],
+        ),
       ),
-      const SizedBox(height: 8),
+      SizedBox(height: screenWidth * headerCardGapRatio),
       MetalCard(
         padding: EdgeInsets.zero,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             for (final entry in recent)
-              NoLyricsTile(
-                flagged: _confirmedNoLyrics(entry),
-                child: ListTile(
-                  title: Text(
-                    entry.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  subtitle: entry.artist.isEmpty
-                      ? null
-                      : Text(
-                          entry.artist,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: MetalTheme.textSecondary,
-                          ),
-                        ),
-                  trailing: const Icon(
-                    Icons.chevron_right,
-                    color: MetalTheme.steel,
-                  ),
-                  onTap: () => _openSavedLyrics(entry),
-                ),
+              SongTile(
+                key: ValueKey(entry.cacheKey),
+                entry: entry,
+                titleFontSize: screenWidth * titleFontRatio,
+                subtitleFontSize: screenWidth * subtitleFontRatio,
+                trailingIconSize: screenWidth * tileIconRatio,
+                onTap: () => _openSavedLyrics(entry),
               ),
           ],
         ),
       ),
-    ];
-  }
-
-  Widget _buildSongSearchField(BuildContext context) {
-    // Same 360dp-reference ratio pattern the rest of this screen uses (icons, wordmark,
-    // section headers), applied here so the search field's text and icons scale with the
-    // actual screen instead of staying fixed dp/pt sizes on every device.
-    final screenWidth = MediaQuery.of(context).size.width;
-    const textRatio = 0.0444; // 16/360
-    const iconRatio = 0.05; // 18/360
-    return TextField(
-      key: _songSearchFieldKey,
-      controller: _songSearchController,
-      focusNode: _songSearchFocusNode,
-      onChanged: (value) => setState(() => _songSearchQuery = value),
-      style: TextStyle(color: Colors.white, fontSize: screenWidth * textRatio),
-      decoration: InputDecoration(
-        hintText: '곡 제목이나 가수로 저장된 가사 검색',
-        hintStyle: TextStyle(
-          color: MetalTheme.textMuted,
-          fontSize: screenWidth * textRatio,
-        ),
-        // The close button takes over this left slot whenever the keyboard is up, not just
-        // once there's text — otherwise a tap that focuses the field but hasn't typed
-        // anything yet leaves no way to back out short of the system back button/gesture,
-        // which the keyboard can make awkward to reach depending on the device's navigation
-        // mode. Driven by keyboard visibility rather than the field's own focus state for the
-        // same reason the card-collapse above is: the system back button/gesture can hide the
-        // IME without clearing Flutter's focus, which would otherwise leave this stuck
-        // visible forever.
-        prefixIcon:
-            (_songSearchQuery.isEmpty &&
-                MediaQuery.of(context).viewInsets.bottom == 0)
-            ? Icon(
-                Icons.search,
-                color: MetalTheme.steel,
-                size: screenWidth * iconRatio,
-              )
-            : IconButton(
-                icon: Icon(
-                  Icons.close,
-                  color: MetalTheme.textMuted,
-                  size: screenWidth * iconRatio,
-                ),
-                onPressed: () {
-                  _songSearchController.clear();
-                  _songSearchFocusNode.unfocus();
-                  setState(() => _songSearchQuery = '');
-                },
-              ),
-        filled: true,
-        fillColor: MetalTheme.surfaceDark,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: MetalTheme.edgeHighlight),
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: MetalTheme.edgeHighlight),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: MetalTheme.steelBright),
-        ),
-      ),
-    );
-  }
-
-  // Shown in place of "최근 들은 곡" whenever the saved-songs search field has text — searches
-  // across the full saved-song index (not just the few most recently played) by title/artist
-  // substring.
-  List<Widget> _buildSearchResultsSection(BuildContext context) {
-    final results = _searchRecentSongs(_songSearchQuery);
-    return [
-      const SizedBox(height: 24),
-      Row(
-        children: [
-          Icon(
-            Icons.search,
-            size: MediaQuery.of(context).size.width * 0.05,
-            color: MetalTheme.steel,
-          ),
-          const SizedBox(width: 8),
-          Text(
-            '검색 결과',
-            style: Theme.of(
-              context,
-            ).textTheme.titleMedium?.copyWith(letterSpacing: 0.3),
-          ),
-        ],
-      ),
-      const SizedBox(height: 8),
-      if (results.isEmpty)
-        const Padding(
-          padding: EdgeInsets.symmetric(vertical: 4),
-          child: Text(
-            '일치하는 저장된 가사가 없습니다',
-            style: TextStyle(color: MetalTheme.textSecondary),
-          ),
-        )
-      else
-        MetalCard(
-          padding: EdgeInsets.zero,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (final entry in results)
-                NoLyricsTile(
-                  flagged: _confirmedNoLyrics(entry),
-                  child: ListTile(
-                    title: Text(
-                      entry.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    subtitle: entry.artist.isEmpty
-                        ? null
-                        : Text(
-                            entry.artist,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: MetalTheme.textSecondary,
-                            ),
-                          ),
-                    trailing: const Icon(
-                      Icons.chevron_right,
-                      color: MetalTheme.steel,
-                    ),
-                    onTap: () => _openSavedLyrics(entry),
-                  ),
-                ),
-            ],
-          ),
-        ),
     ];
   }
 }

@@ -12,7 +12,20 @@
           "package_name": "com.singalong.sing_along"
         }
       },
-      "oauth_client": [],
+      "oauth_client": [
+        {
+          "client_id": "363313463798-nhsmkip20bp8ta3g9uj9l13mel46lccr.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.singalong.sing_along",
+            "certificate_hash": "81b5613b09af1746639b4355181935abff8c1470"
+          }
+        },
+        {
+          "client_id": "363313463798-915ei14cji46r54kvm4u94qri2eqrfic.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
       "api_key": [
         {
           "current_key": "AIzaSyA5Y8Qg6i5Q5VL-ih4PttFRahC2l7I7XT8"
@@ -20,7 +33,12 @@
       ],
       "services": {
         "appinvite_service": {
-          "other_platform_oauth_client": []
+          "other_platform_oauth_client": [
+            {
+              "client_id": "363313463798-915ei14cji46r54kvm4u94qri2eqrfic.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
         }
       }
     }

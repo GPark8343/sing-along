@@ -7,7 +7,10 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 /// edits directly (see admin/lyrics-admin.html), so a doc with an empty `url` is exactly "needs
 /// attention" from that page's point of view. Firestore security rules allow any client to
 /// create a new doc but only the authenticated admin to update one — so a device can contribute
-/// a new song's result, and only the admin tool can correct an existing entry.
+/// a new song's result, and only the admin tool can correct an existing entry. The one
+/// exception is a signed-in user reporting a problem (see LyricsReportService), which may also
+/// bump `reportCount`/`lastReportedAt` on an existing doc — that data isn't read through this
+/// class, though; SongTile reads it live from Firestore directly instead.
 class SharedLyricsCache {
   SharedLyricsCache({FirebaseFirestore? firestore}) : _firestoreOverride = firestore;
 
@@ -39,9 +42,32 @@ class SharedLyricsCache {
   /// best-effort write: this collection is a bonus for other installs, not something this
   /// device's own result depends on, so a failure here (offline, a duplicate another device
   /// already created, ...) is swallowed rather than surfaced.
-  Future<void> report(String cacheKey, String? url) async {
+  ///
+  /// [title]/[artist] are the resolved original identity this result is actually filed under;
+  /// [rawTitle]/[rawArtist] are the as-played metadata that led here, when they differ from the
+  /// resolved identity (e.g. a cover/live upload's own title) — kept so the admin dashboard has
+  /// the real title/artist text to show instead of having to reverse a normalized cache key,
+  /// especially useful on a miss, where there's no page to open and check for the real name.
+  /// [updatedAt] is always set to the server time, so the admin dashboard can tell a stale entry
+  /// from a fresh one.
+  Future<void> report(
+    String cacheKey,
+    String? url, {
+    String? title,
+    String? artist,
+    String? rawTitle,
+    String? rawArtist,
+  }) async {
     try {
-      await _collection.doc(cacheKey).set({'url': url ?? ''});
+      final data = <String, dynamic>{
+        'url': url ?? '',
+        'updatedAt': FieldValue.serverTimestamp(),
+      };
+      if (title != null) data['title'] = title;
+      if (artist != null) data['artist'] = artist;
+      if (rawTitle != null && rawTitle != title) data['rawTitle'] = rawTitle;
+      if (rawArtist != null && rawArtist != artist) data['rawArtist'] = rawArtist;
+      await _collection.doc(cacheKey).set(data, SetOptions(merge: true));
     } catch (_) {
       // See above — silently fine either way.
     }

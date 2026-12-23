@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
-import 'package:hive_ce_flutter/hive_flutter.dart';
 
 import '../../data/hive/models/recent_song_entry.dart';
 import '../theme/metal_theme.dart';
+import 'song_tile.dart';
 
 /// Every song this device has ever fetched lyrics for, newest-played first — the home
 /// screen's "최근 들은 곡" only shows a short capped list (see HomePage._recentSongsDisplayCount),
@@ -13,16 +13,11 @@ class SavedSongsListPage extends StatefulWidget {
   const SavedSongsListPage({
     super.key,
     required this.songs,
-    required this.lyricsPageUrls,
     required this.onOpen,
     required this.onDelete,
   });
 
   final List<RecentSongEntry> songs;
-  // Read directly (synchronous, local-only) just to tint a tile for a song already confirmed
-  // to have no lyrics page — never touches the shared (Firestore) cache the way a real lookup
-  // would.
-  final Box<String> lyricsPageUrls;
   final void Function(RecentSongEntry entry) onOpen;
   // Removes the entry from both the recent-songs index and the lyrics cache it points at
   // (see HomePage._deleteSavedSong) — awaited before this page drops it from its own local
@@ -172,32 +167,10 @@ class _SavedSongsListPageState extends State<SavedSongsListPage> {
                             },
                             child: MetalCard(
                               padding: EdgeInsets.zero,
-                              child: NoLyricsTile(
-                                flagged:
-                                    widget.lyricsPageUrls.get(entry.cacheKey) ==
-                                    '',
-                                child: ListTile(
-                                  title: Text(
-                                    entry.title,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                  subtitle: entry.artist.isEmpty
-                                      ? null
-                                      : Text(
-                                          entry.artist,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(
-                                            color: MetalTheme.textSecondary,
-                                          ),
-                                        ),
-                                  trailing: const Icon(
-                                    Icons.chevron_right,
-                                    color: MetalTheme.steel,
-                                  ),
-                                  onTap: () => widget.onOpen(entry),
-                                ),
+                              child: SongTile(
+                                key: ValueKey(entry.cacheKey),
+                                entry: entry,
+                                onTap: () => widget.onOpen(entry),
                               ),
                             ),
                           );

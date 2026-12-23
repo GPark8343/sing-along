@@ -1,0 +1,39 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAdmin() {
+      return request.auth != null && request.auth.token.email == 'genius8343@gmail.com';
+    }
+    function isReportBump() {
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      let oldCount = ('reportCount' in resource.data) && (resource.data.reportCount is int) ? resource.data.reportCount : 0;
+      return request.auth != null
+        && changed.hasOnly(['reportCount', 'lastReportedAt'])
+        && 'lastReportedAt' in changed
+        && (!('reportCount' in changed) || request.resource.data.reportCount == oldCount + 1);
+    }
+    match /lyricsPages/{cacheKey} {
+      allow read: if true;
+      allow create: if request.resource.data.keys().hasOnly(['url', 'title', 'artist', 'rawTitle', 'rawArtist', 'updatedAt']) && 'url' in request.resource.data;
+      allow update: if isAdmin() || isReportBump();
+      allow delete: if isAdmin();
+    }
+    match /missingLyricsReports/{cacheKey} {
+      allow read: if request.auth != null;
+      allow create, update: if request.auth != null;
+      allow delete: if isAdmin();
+    }
+    match /reportDetails/{cacheKey} {
+      allow read: if isAdmin();
+      allow write: if request.auth != null;
+    }
+    match /resolvedReports/{cacheKey} {
+      allow read: if isAdmin() || (request.auth != null && request.auth.uid in resource.data.reporterUids);
+      allow write: if isAdmin();
+    }
+    match /resolvedReportDetails/{cacheKey} {
+      allow read: if isAdmin();
+      allow write: if isAdmin();
+    }
+  }
+}

@@ -1,43 +1,45 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
+import '../../core/platform/supported_music_apps.dart';
 import '../../data/repositories/lyrics_page_repository.dart';
 import '../../data/repositories/lyrics_report_service.dart';
-import '../../song_detection/now_playing_model.dart';
-import '../../song_detection/now_playing_watcher.dart';
 import '../theme/metal_theme.dart';
 
 /// Looks up (via Claude's web-search tool — see LyricsPageRepository) and shows a webpage that
-/// already has a song's original lyrics, Korean reading, and Korean translation together.
-/// Two ways to open it: for whatever's currently playing ([watcher] supplied — follows track
-/// changes live, same as the song keeps changing underneath), or for one specific saved song
-/// ([watcher] omitted — a one-shot lookup for [title]/[artist] that never changes afterward).
+/// already has a song's original lyrics, Korean reading, and Korean translation together, for
+/// whichever song [title]/[artist] named at the moment this page was opened — a single lookup,
+/// never re-run or re-targeted afterward even if a different song starts playing underneath
+/// while this page stays open. Re-opening (a fresh "가사 보기" press) is the only way to look up
+/// a different song.
+///
+/// [packageName] is the Android package of the app this song was detected playing in (null for
+/// a saved-song reopen, which was already looked up once under this same check and shouldn't be
+/// blocked retroactively) — when it's set and not one of [SupportedMusicApps], this skips the
+/// search entirely (no LLM call, no network request of any kind) and shows an "unsupported app"
+/// screen instead, naming the apps that do work.
 class FullScreenLyricsPage extends StatefulWidget {
   const FullScreenLyricsPage({
     super.key,
     required this.lyricsPageRepository,
     required this.title,
     required this.artist,
-    this.watcher,
+    this.packageName,
   });
 
   final LyricsPageRepository lyricsPageRepository;
   final String title;
   final String artist;
-  final NowPlayingWatcher? watcher;
+  final String? packageName;
 
   @override
   State<FullScreenLyricsPage> createState() => _FullScreenLyricsPageState();
 }
 
 class _FullScreenLyricsPageState extends State<FullScreenLyricsPage> {
-  late String _title = widget.title;
-  late String _artist = widget.artist;
-  String? _currentTrackKey;
-  StreamSubscription<NowPlaying?>? _trackChangeSub;
-
   bool _lookingUp = true;
   String? _webpageUrl;
   WebViewController? _webViewController;
@@ -45,57 +47,31 @@ class _FullScreenLyricsPageState extends State<FullScreenLyricsPage> {
   // (see LyricsReportService) since it can differ from title/artist after cover/live-version
   // resolution.
   String? _cacheKey;
-  // Guards against a slower lookup for a *previous* song landing after a newer track change
-  // already started a different one — compared when a lookup resolves, same spirit as the
-  // trackKey staleness checks elsewhere in this app.
-  Object? _lookupToken;
 
   final LyricsReportService _reportService = LyricsReportService();
   bool _reportSending = false;
   bool _reportSent = false;
 
+  bool get _isAppSupported =>
+      widget.packageName == null || SupportedMusicApps.isSupported(widget.packageName);
+
   @override
   void initState() {
     super.initState();
-    _lookup();
-    final watcher = widget.watcher;
-    if (watcher != null) {
-      _trackChangeSub = watcher.trackChanges.listen(_onTrackChanged);
+    if (_isAppSupported) {
+      _lookup();
+    } else {
+      _lookingUp = false;
     }
   }
 
-  @override
-  void dispose() {
-    _trackChangeSub?.cancel();
-    super.dispose();
-  }
-
-  void _onTrackChanged(NowPlaying? nowPlaying) {
-    if (nowPlaying == null || nowPlaying.trackKey == _currentTrackKey) return;
-    _currentTrackKey = nowPlaying.trackKey;
-    setState(() {
-      _title = nowPlaying.title;
-      _artist = nowPlaying.artist ?? '';
-    });
-    _lookup();
-  }
-
   Future<void> _lookup() async {
-    final token = Object();
-    _lookupToken = token;
-    setState(() {
-      _lookingUp = true;
-      _webpageUrl = null;
-      _webViewController = null;
-      _cacheKey = null;
-      _reportSending = false;
-      _reportSent = false;
-    });
     final lookup = await widget.lyricsPageRepository.findLyricsPageUrl(
-      title: _title,
-      artist: _artist,
+      title: widget.title,
+      artist: widget.artist,
     );
-    if (!mounted || _lookupToken != token) return;
+    if (!mounted) return;
+    unawaited(_checkAlreadyReported(lookup.cacheKey));
     final url = lookup.url;
     if (url == null) {
       setState(() {
@@ -104,10 +80,23 @@ class _FullScreenLyricsPageState extends State<FullScreenLyricsPage> {
       });
       return;
     }
+    final allowedHost = Uri.tryParse(url)?.host;
     final controller = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted);
     controller.setNavigationDelegate(
       NavigationDelegate(
+        onNavigationRequest: (request) {
+          final host = Uri.tryParse(request.url)?.host;
+          if (host == null || host == allowedHost) {
+            return NavigationDecision.navigate;
+          }
+          // A tap on a link/ad leading somewhere other than the lyrics site itself — opened in
+          // the system browser instead of inside this webview, so this page can never silently
+          // turn into an arbitrary third-party site (phishing, ads, ...) under the same
+          // trusted-looking chrome.
+          unawaited(launchUrl(Uri.parse(request.url), mode: LaunchMode.externalApplication));
+          return NavigationDecision.prevent;
+        },
         onPageFinished: (pageUrl) {
           if (Uri.tryParse(pageUrl)?.host.endsWith('namu.wiki') ?? false) {
             _scrollNamuWikiToLyrics(controller);
@@ -122,6 +111,15 @@ class _FullScreenLyricsPageState extends State<FullScreenLyricsPage> {
       _cacheKey = lookup.cacheKey;
       _lookingUp = false;
     });
+  }
+
+  // Runs alongside the main lookup rather than blocking on it (a signed-in user's "did I
+  // already report this" read shouldn't delay the page itself appearing) — flips _reportSent
+  // on if it turns out this account already flagged this exact song, so reopening a
+  // previously-reported page shows "신고 접수됨" right away instead of resetting to unreported.
+  Future<void> _checkAlreadyReported(String cacheKey) async {
+    final reported = await _reportService.hasReported(cacheKey);
+    if (mounted && reported) setState(() => _reportSent = true);
   }
 
   // A namu.wiki page's own section-anchor elements ("[id^=\"s-\"]") are exactly the ones a
@@ -154,8 +152,8 @@ class _FullScreenLyricsPageState extends State<FullScreenLyricsPage> {
     if (cacheKey == null) return;
     setState(() => _reportSending = true);
     final sent = await _reportService.report(
-      title: _title,
-      artist: _artist,
+      title: widget.title,
+      artist: widget.artist,
       cacheKey: cacheKey,
     );
     if (!mounted) return;
@@ -200,8 +198,8 @@ class _FullScreenLyricsPageState extends State<FullScreenLyricsPage> {
     if (confirmed != true || !mounted) return;
     setState(() => _reportSending = true);
     final sent = await _reportService.report(
-      title: _title,
-      artist: _artist,
+      title: widget.title,
+      artist: widget.artist,
       cacheKey: cacheKey,
       url: url,
     );
@@ -217,7 +215,8 @@ class _FullScreenLyricsPageState extends State<FullScreenLyricsPage> {
     );
   }
 
-  String get _titleAndArtist => _artist.isEmpty ? _title : '$_title - $_artist';
+  String get _titleAndArtist =>
+      widget.artist.isEmpty ? widget.title : '${widget.title} - ${widget.artist}';
 
   @override
   Widget build(BuildContext context) {
@@ -247,7 +246,42 @@ class _FullScreenLyricsPageState extends State<FullScreenLyricsPage> {
         ),
         child: SafeArea(
           top: false,
-          child: _lookingUp
+          child: !_isAppSupported
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 32),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.block_outlined,
+                          size: 40,
+                          color: MetalTheme.textMuted,
+                        ),
+                        const SizedBox(height: 12),
+                        const Text(
+                          '지원하지 않는 앱이에요',
+                          style: TextStyle(
+                            color: MetalTheme.textSecondary,
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          '지금은 ${SupportedMusicApps.displayNames.join(', ')}에서만 '
+                          '가사를 찾아드려요',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            color: MetalTheme.textMuted,
+                            fontSize: 12.5,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              : _lookingUp
               ? const Center(
                   child: Column(
                     mainAxisSize: MainAxisSize.min,

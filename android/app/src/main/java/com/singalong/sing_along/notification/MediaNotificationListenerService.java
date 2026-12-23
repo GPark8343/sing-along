@@ -5,9 +5,9 @@ import android.media.MediaMetadata;
 import android.media.session.MediaController;
 import android.media.session.MediaSessionManager;
 import android.media.session.PlaybackState;
-import android.os.SystemClock;
 import android.service.notification.NotificationListenerService;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
@@ -29,31 +29,24 @@ public class MediaNotificationListenerService extends NotificationListenerServic
     private MediaSessionManager sessionManager;
     private MediaController activeController;
 
-    private final MediaController.Callback controllerCallback = new MediaController.Callback() {
+    // Every currently-eligible (non-blocked) controller this service has registered
+    // sharedCallback on — not just the attached one. A session that's merely sitting paused in
+    // the background (e.g. the user switched to a different app to play something there) stays
+    // in the system's active-sessions list the whole time, so OnActiveSessionsChangedListener
+    // never fires again when the user switches *back* and resumes it — only that specific
+    // controller's own callback does. Without listening to every eligible controller, resuming
+    // a backgrounded session this app had stopped tracking would never be noticed at all.
+    private final Set<MediaController> trackedControllers = new HashSet<>();
+
+    private final MediaController.Callback sharedCallback = new MediaController.Callback() {
         @Override
         public void onMetadataChanged(MediaMetadata metadata) {
-            publishFrom(activeController, metadata);
+            pickActiveSession();
         }
 
         @Override
         public void onPlaybackStateChanged(PlaybackState state) {
-            if (state != null && state.getState() != PlaybackState.STATE_PLAYING) {
-                // This controller just stopped actively playing (paused, buffering, ...) —
-                // pausing one app to go play something in a *different* app (e.g. switching
-                // from YouTube Music to Spotify) doesn't reliably fire
-                // OnActiveSessionsChangedListener, since the set of active sessions often
-                // doesn't actually change — both apps' sessions already existed, only which
-                // one is truly playing did. Re-running the full scan here is what catches
-                // that handoff instead of leaving this now-paused controller tracked forever.
-                // attachController() no-ops if the scan picks this same controller back (by
-                // session token), so the publish below is what still reflects its new paused
-                // state in that case — without it, the last-published *playing* position
-                // would otherwise be left stuck on screen.
-                pickActiveSession();
-            }
-            if (activeController != null) {
-                publishFrom(activeController, activeController.getMetadata());
-            }
+            pickActiveSession();
         }
 
         @Override
@@ -88,7 +81,11 @@ public class MediaNotificationListenerService extends NotificationListenerServic
         if (sessionManager != null) {
             sessionManager.removeOnActiveSessionsChangedListener(sessionsChangedListener);
         }
-        detachController();
+        for (MediaController controller : trackedControllers) {
+            controller.unregisterCallback(sharedCallback);
+        }
+        trackedControllers.clear();
+        activeController = null;
         MediaSessionBridge.getInstance().publish(null);
         MediaSessionBridge.getInstance().clearPositionSupplier(positionSupplier);
         super.onListenerDisconnected();
@@ -111,10 +108,31 @@ public class MediaNotificationListenerService extends NotificationListenerServic
         } catch (SecurityException e) {
             return;
         }
-        MediaController next = null;
-        MediaController firstEligible = null;
+
+        // Reconcile sharedCallback registration against every currently-eligible controller
+        // (not just whichever one ends up attached below) — see trackedControllers' own comment
+        // for why this is what actually fixes the "resumed a backgrounded session" gap.
+        List<MediaController> eligible = new ArrayList<>();
         for (MediaController controller : controllers) {
             if (BLOCKED_PACKAGES.contains(controller.getPackageName())) continue;
+            eligible.add(controller);
+            if (!isTracked(controller)) {
+                controller.registerCallback(sharedCallback);
+                trackedControllers.add(controller);
+            }
+        }
+        List<MediaController> stale = new ArrayList<>();
+        for (MediaController tracked : trackedControllers) {
+            if (!containsToken(eligible, tracked)) stale.add(tracked);
+        }
+        for (MediaController tracked : stale) {
+            tracked.unregisterCallback(sharedCallback);
+            trackedControllers.remove(tracked);
+        }
+
+        MediaController next = null;
+        MediaController firstEligible = null;
+        for (MediaController controller : eligible) {
             if (firstEligible == null) firstEligible = controller;
             PlaybackState state = controller.getPlaybackState();
             if (state != null && state.getState() == PlaybackState.STATE_PLAYING) {
@@ -128,29 +146,41 @@ public class MediaNotificationListenerService extends NotificationListenerServic
         attachController(next);
     }
 
+    private boolean isTracked(MediaController controller) {
+        return containsToken(trackedControllers, controller);
+    }
+
+    private boolean containsToken(Iterable<MediaController> haystack, MediaController needle) {
+        for (MediaController candidate : haystack) {
+            if (candidate.getSessionToken().equals(needle.getSessionToken())) return true;
+        }
+        return false;
+    }
+
     private void attachController(MediaController controller) {
         // Compare by session token, not package name: an app can destroy and recreate its
         // MediaSession (e.g. its playback service restarting) while keeping the same package,
         // and the old MediaController is then dead — it must not be mistaken for "still attached".
         boolean sameSession = activeController != null && controller != null
                 && activeController.getSessionToken().equals(controller.getSessionToken());
-        if (sameSession) return;
-        detachController();
+        if (sameSession) {
+            // Still re-publish — this can be reached via a *different* controller's callback
+            // (see sharedCallback), so the attached one's own state may have moved since the
+            // last time it was published even though it's still the same session.
+            publishFrom(activeController, activeController.getMetadata());
+            return;
+        }
+        // sharedCallback registration itself is managed entirely by the tracked/stale
+        // reconciliation in pickActiveSession() above — nothing to unregister here, since the
+        // previously-attached controller may still be an eligible (just not currently winning)
+        // session that should keep being listened to.
         activeController = controller;
         if (activeController != null) {
-            activeController.registerCallback(controllerCallback);
             publishFrom(activeController, activeController.getMetadata());
         } else {
             // No session left at all (playback stopped / player app closed) — publish the
             // clear explicitly so stale "now playing" state doesn't linger forever downstream.
             MediaSessionBridge.getInstance().publish(null);
-        }
-    }
-
-    private void detachController() {
-        if (activeController != null) {
-            activeController.unregisterCallback(controllerCallback);
-            activeController = null;
         }
     }
 

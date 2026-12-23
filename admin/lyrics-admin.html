@@ -102,6 +102,14 @@
     color: var(--text-muted); font-size: 11.5px; margin-top: 4px; word-break: break-all;
   }
   .row .oldurl a { color: var(--steel); }
+  .row.history { border-left-color: var(--steel); }
+  .row .when { color: var(--text-muted); font-size: 11.5px; white-space: nowrap; margin-left: auto; }
+  .row .badge {
+    font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 999px;
+    white-space: nowrap;
+  }
+  .row .badge.fixed { background: rgba(127, 191, 127, 0.18); color: #7fbf7f; }
+  .row .badge.dismissed { background: rgba(116, 120, 127, 0.25); color: var(--text-muted); }
 </style>
 </head>
 <body>
@@ -140,6 +148,24 @@
     </div>
     <div id="reportList"></div>
   </section>
+
+  <section>
+    <div class="toolbar">
+      <strong>최근 채운 URL</strong>
+      <button class="btn-secondary" id="refreshFilledBtn">새로고침</button>
+      <span id="filledStatus"></span>
+    </div>
+    <div id="filledList"></div>
+  </section>
+
+  <section>
+    <div class="toolbar">
+      <strong>처리된 신고 내역</strong>
+      <button class="btn-secondary" id="refreshResolvedBtn">새로고침</button>
+      <span id="resolvedStatus"></span>
+    </div>
+    <div id="resolvedList"></div>
+  </section>
 </div>
 
 <!-- Firebase compat SDK — a plain static page, not a published Artifact, so none of the
@@ -171,6 +197,10 @@
   const statusEl = document.getElementById('status');
   const reportListEl = document.getElementById('reportList');
   const reportStatusEl = document.getElementById('reportStatus');
+  const filledListEl = document.getElementById('filledList');
+  const filledStatusEl = document.getElementById('filledStatus');
+  const resolvedListEl = document.getElementById('resolvedList');
+  const resolvedStatusEl = document.getElementById('resolvedStatus');
 
   document.getElementById('loginBtn').addEventListener('click', async () => {
     errorEl.textContent = '';
@@ -186,14 +216,30 @@
   document.getElementById('logoutBtn').addEventListener('click', () => auth.signOut());
   document.getElementById('refreshBtn').addEventListener('click', () => loadMissing());
   document.getElementById('refreshReportsBtn').addEventListener('click', () => loadReports());
+  document.getElementById('refreshFilledBtn').addEventListener('click', () => loadFilled());
+  document.getElementById('refreshResolvedBtn').addEventListener('click', () => loadResolvedReports());
+
+  // The UI gate here is just so a non-admin never even sees the admin screen — the actual
+  // access control is the Firestore security rules (only genius8343@gmail.com can read
+  // missingLyricsReports or write lyricsPages), so this isn't the only thing stopping a
+  // non-admin from mutating data, but without it anyone with any account in this Firebase
+  // project (e.g. a regular sing-along app sign-up) could still log in here and see the UI.
+  const ADMIN_EMAIL = 'genius8343@gmail.com';
 
   auth.onAuthStateChanged((user) => {
+    if (user && user.email !== ADMIN_EMAIL) {
+      auth.signOut();
+      errorEl.textContent = '관리자 계정이 아닙니다';
+      return;
+    }
     if (user) {
       loginEl.style.display = 'none';
       appEl.style.display = 'block';
       whoEl.textContent = user.email;
       loadMissing();
       loadReports();
+      loadFilled();
+      loadResolvedReports();
     } else {
       loginEl.style.display = 'block';
       appEl.style.display = 'none';
@@ -222,21 +268,29 @@
       statusEl.textContent = snapshot.size + '곡';
       listEl.innerHTML = '';
       snapshot.forEach((doc) => {
-        listEl.appendChild(buildRow(doc.id));
+        listEl.appendChild(buildRow(doc.id, doc.data()));
       });
     } catch (e) {
       listEl.innerHTML = '<div class="empty">불러오기 실패: ' + (e.message || e) + '</div>';
     }
   }
 
-  function buildRow(docId) {
-    const { title, artist } = splitKey(docId);
+  function buildRow(docId, data) {
+    // Older entries (written before this app started saving real metadata) have no title/artist
+    // field — fall back to reverse-splitting the normalized key for those, same as before.
+    const fallback = splitKey(docId);
+    const title = (data && data.title) || fallback.title;
+    const artist = (data && data.artist) || fallback.artist;
+    const rawBits = [];
+    if (data && data.rawTitle) rawBits.push(data.rawTitle);
+    if (data && data.rawArtist) rawBits.push(data.rawArtist);
     const row = document.createElement('div');
     row.className = 'row';
     row.innerHTML = `
       <div class="meta">
         <div class="title"></div>
         <div class="artist"></div>
+        ${rawBits.length ? '<div class="oldurl"></div>' : ''}
         <div class="key"></div>
       </div>
       <div class="edit">
@@ -248,6 +302,7 @@
     `;
     row.querySelector('.title').textContent = title;
     row.querySelector('.artist').textContent = artist;
+    if (rawBits.length) row.querySelector('.oldurl').textContent = '원본 메타데이터: ' + rawBits.join(' - ');
     row.querySelector('.key').textContent = docId;
     const input = row.querySelector('input');
     const saveBtn = row.querySelector('.save-btn');
@@ -261,10 +316,16 @@
       resultEl.textContent = '';
       resultEl.className = 'result';
       try {
-        await db.collection('lyricsPages').doc(docId).update({ url });
+        // resolvedAt marks this as "an admin filled this in" — see the "최근 채운 URL" section,
+        // which just orders lyricsPages by this field (a doc without it is excluded from that
+        // query automatically, no extra collection needed).
+        await db.collection('lyricsPages').doc(docId).update({
+          url,
+          resolvedAt: firebase.firestore.FieldValue.serverTimestamp(),
+        });
         resultEl.textContent = '저장됨';
         resultEl.className = 'result saved';
-        setTimeout(() => row.remove(), 600);
+        setTimeout(() => { row.remove(); loadFilled(); }, 600);
       } catch (e) {
         resultEl.textContent = '실패: ' + (e.message || e.code || e);
         resultEl.className = 'result failed';
@@ -295,6 +356,56 @@
     return row;
   }
 
+  function formatWhen(timestamp) {
+    const date = timestamp && timestamp.toDate ? timestamp.toDate() : null;
+    if (!date) return '';
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${date.getFullYear()}.${pad(date.getMonth() + 1)}.${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  }
+
+  // Ordering by resolvedAt is what makes this "history" instead of a live worklist — a doc
+  // that's never had resolvedAt set (nobody's filled it in yet) is automatically excluded from
+  // an orderBy on that field, so this needs no separate "resolved" flag or collection.
+  async function loadFilled() {
+    filledListEl.innerHTML = '<div class="loading">불러오는 중...</div>';
+    filledStatusEl.textContent = '';
+    try {
+      const snapshot = await db.collection('lyricsPages')
+        .orderBy('resolvedAt', 'desc').limit(30).get();
+      if (snapshot.empty) {
+        filledListEl.innerHTML = '<div class="empty">아직 채운 URL이 없어요</div>';
+        return;
+      }
+      filledStatusEl.textContent = '최근 ' + snapshot.size + '건';
+      filledListEl.innerHTML = '';
+      snapshot.forEach((doc) => filledListEl.appendChild(buildFilledRow(doc.id, doc.data())));
+    } catch (e) {
+      filledListEl.innerHTML = '<div class="empty">불러오기 실패: ' + (e.message || e) + '</div>';
+    }
+  }
+
+  function buildFilledRow(docId, data) {
+    const fallback = splitKey(docId);
+    const title = data.title || fallback.title;
+    const artist = data.artist || fallback.artist;
+    const row = document.createElement('div');
+    row.className = 'row history';
+    row.innerHTML = `
+      <div class="meta">
+        <div class="title"></div>
+        <div class="artist"></div>
+        <div class="oldurl"></div>
+      </div>
+      <span class="when"></span>
+    `;
+    row.querySelector('.title').textContent = title;
+    row.querySelector('.artist').textContent = artist;
+    const link = row.querySelector('.oldurl');
+    link.textContent = data.url || '';
+    row.querySelector('.when').textContent = formatWhen(data.resolvedAt);
+    return row;
+  }
+
   // "cacheKey" is the exact key that report's result lives under in `lyricsPages` (see
   // LyricsPageRepository in the Flutter app) — saving a fix here writes straight to that doc, so
   // the Firestore-recheck every "가사 보기" open does (see findLyricsPageUrl) picks it up on any
@@ -319,17 +430,31 @@
     }
   }
 
+  // "reportId" is the song's own cacheKey now (see LyricsReportService in the Flutter app) —
+  // one doc per *song*, not per report event, with a plain reporterUids list on it. The actual
+  // reporter identities (with email) live in the separate admin-only `reportDetails/{cacheKey}`
+  // doc, fetched here just for display — kept apart so a reporting user reading back their own
+  // report (see MyReportsPage) never also reads every other reporter's email off the same doc.
   function buildReportRow(reportId, data) {
     const row = document.createElement('div');
     row.className = 'row';
     const oldUrlHtml = data.url
       ? `<div class="oldurl">신고된 URL: <a href="${data.url}" target="_blank" rel="noopener">${data.url}</a></div>`
       : `<div class="oldurl">가사를 찾을 수 없음으로 신고됨</div>`;
+    const rawBits = [];
+    if (data.rawTitle) rawBits.push(data.rawTitle);
+    if (data.rawArtist) rawBits.push(data.rawArtist);
+    const rawHtml = rawBits.length
+      ? `<div class="oldurl">원본 메타데이터: ${rawBits.join(' - ')}</div>`
+      : '';
+    const reporterCount = (data.reporterUids || []).length;
     row.innerHTML = `
       <div class="meta">
         <div class="title"></div>
         <div class="artist"></div>
         ${oldUrlHtml}
+        ${rawHtml}
+        <div class="oldurl reporters">신고자 ${reporterCount}명 불러오는 중...</div>
         <div class="key"></div>
       </div>
       <div class="edit">
@@ -341,15 +466,52 @@
     `;
     row.querySelector('.title').textContent = data.title || '(제목 없음)';
     row.querySelector('.artist').textContent = data.artist || '';
-    row.querySelector('.key').textContent = data.cacheKey || '';
+    row.querySelector('.key').textContent = data.cacheKey || reportId;
     if (data.url) row.querySelector('input').value = data.url;
+    db.collection('reportDetails').doc(reportId).get().then((detailDoc) => {
+      const reporters = (detailDoc.data() || {}).reporters || [];
+      const emails = reporters.map((r) => r.userEmail || r.userId || '알 수 없음');
+      row.querySelector('.reporters').textContent = `신고자 ${reporterCount}명: ${emails.join(', ')}`;
+    }).catch(() => {
+      row.querySelector('.reporters').textContent = `신고자 ${reporterCount}명`;
+    });
     const input = row.querySelector('input');
     const saveBtn = row.querySelector('.save-btn');
     const deleteBtn = row.querySelector('.delete-btn');
     const resultEl = row.querySelector('.result');
+
+    // Shared by both buttons — moves this song's report out of the live worklist and into
+    // `resolvedReports`/`resolvedReportDetails` (same admin-only split as the live collections)
+    // so it still shows up in "처리된 신고 내역" with the same reporter detail available there.
+    async function resolve(resolution, resolvedUrl) {
+      const cacheKey = data.cacheKey || reportId;
+      const detailDoc = await db.collection('reportDetails').doc(reportId).get();
+      const resolvedAt = firebase.firestore.FieldValue.serverTimestamp();
+      await db.collection('resolvedReports').doc(reportId).set({
+        ...data,
+        resolution,
+        ...(resolvedUrl ? { resolvedUrl } : {}),
+        resolvedAt,
+      });
+      if (detailDoc.exists) {
+        await db.collection('resolvedReportDetails').doc(reportId).set(detailDoc.data());
+        await db.collection('reportDetails').doc(reportId).delete();
+      }
+      await db.collection('missingLyricsReports').doc(reportId).delete();
+      // Clears the tile's "신고됨" tint on every device without erasing reportCount (that stays
+      // a running total of everyone who's ever reported this song, not "currently open") — the
+      // app side compares this against lastReportedAt to decide if a report is still open (see
+      // LyricsPageRepository.peekReportStatus). Only takes effect on a device once it next
+      // explicitly opens this song's "가사 보기" — same as a url fix.
+      await db.collection('lyricsPages').doc(cacheKey).set(
+        { reportResolvedAt: resolvedAt },
+        { merge: true },
+      );
+    }
+
     saveBtn.addEventListener('click', async () => {
       const url = input.value.trim();
-      const cacheKey = data.cacheKey;
+      const cacheKey = data.cacheKey || reportId;
       if (!url || !cacheKey) return;
       saveBtn.disabled = true;
       deleteBtn.disabled = true;
@@ -357,12 +519,17 @@
       resultEl.className = 'result';
       try {
         // merge (not update) — the lyricsPages doc for this key should already exist (it's how
-        // the report could even happen), but this stays safe either way.
-        await db.collection('lyricsPages').doc(cacheKey).set({ url }, { merge: true });
-        await db.collection('missingLyricsReports').doc(reportId).delete();
+        // the report could even happen), but this stays safe either way. resolvedAt here too —
+        // this is just as much "an admin filled in a URL" as the 가사를 찾을 수 없는 곡 list's own
+        // save button is, so it belongs in "최근 채운 URL" the same way.
+        await db.collection('lyricsPages').doc(cacheKey).set(
+          { url, resolvedAt: firebase.firestore.FieldValue.serverTimestamp() },
+          { merge: true },
+        );
+        await resolve('fixed', url);
         resultEl.textContent = '적용됨';
         resultEl.className = 'result saved';
-        setTimeout(() => row.remove(), 600);
+        setTimeout(() => { row.remove(); loadResolvedReports(); loadFilled(); }, 600);
       } catch (e) {
         resultEl.textContent = '실패: ' + (e.message || e.code || e);
         resultEl.className = 'result failed';
@@ -377,10 +544,10 @@
       resultEl.textContent = '';
       resultEl.className = 'result';
       try {
-        await db.collection('missingLyricsReports').doc(reportId).delete();
+        await resolve('dismissed', null);
         resultEl.textContent = '무시됨';
         resultEl.className = 'result saved';
-        setTimeout(() => row.remove(), 600);
+        setTimeout(() => { row.remove(); loadResolvedReports(); }, 600);
       } catch (e) {
         resultEl.textContent = '실패: ' + (e.message || e.code || e);
         resultEl.className = 'result failed';
@@ -388,6 +555,58 @@
         deleteBtn.disabled = false;
       }
     });
+    return row;
+  }
+
+  // A mirror of the report doc at the moment it was closed out (not a live reference — editing
+  // the underlying song later doesn't change this entry), so this stays a true "what happened
+  // and when" history even if the song itself changes again afterward.
+  async function loadResolvedReports() {
+    resolvedListEl.innerHTML = '<div class="loading">불러오는 중...</div>';
+    resolvedStatusEl.textContent = '';
+    try {
+      const snapshot = await db.collection('resolvedReports')
+        .orderBy('resolvedAt', 'desc').limit(30).get();
+      if (snapshot.empty) {
+        resolvedListEl.innerHTML = '<div class="empty">처리한 신고가 없어요</div>';
+        return;
+      }
+      resolvedStatusEl.textContent = '최근 ' + snapshot.size + '건';
+      resolvedListEl.innerHTML = '';
+      snapshot.forEach((doc) => resolvedListEl.appendChild(buildResolvedRow(doc.data())));
+    } catch (e) {
+      resolvedListEl.innerHTML = '<div class="empty">불러오기 실패: ' + (e.message || e) + '</div>';
+    }
+  }
+
+  function buildResolvedRow(data) {
+    const row = document.createElement('div');
+    row.className = 'row history';
+    const badge = data.resolution === 'fixed'
+      ? '<span class="badge fixed">수정됨</span>'
+      : '<span class="badge dismissed">무시됨</span>';
+    const detailHtml = data.resolution === 'fixed' && data.resolvedUrl
+      ? `<div class="oldurl">적용한 URL: ${data.resolvedUrl}</div>`
+      : '';
+    // reporterUids is the same merged-per-song list the live report had — how many distinct
+    // people had flagged this song by the time it was closed out, not just "1".
+    const reporterCount = (data.reporterUids || []).length;
+    const reportCountHtml = reporterCount > 0
+      ? `<span class="badge dismissed">신고자 ${reporterCount}명</span>`
+      : '';
+    row.innerHTML = `
+      <div class="meta">
+        <div class="title"></div>
+        <div class="artist"></div>
+        ${detailHtml}
+      </div>
+      ${badge}
+      ${reportCountHtml}
+      <span class="when"></span>
+    `;
+    row.querySelector('.title').textContent = data.title || '(제목 없음)';
+    row.querySelector('.artist').textContent = data.artist || '';
+    row.querySelector('.when').textContent = formatWhen(data.resolvedAt);
     return row;
   }
 </script>
