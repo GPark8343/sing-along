@@ -15,7 +15,6 @@ import 'data/api/perplexity_lyrics_search_client.dart';
 import 'data/hive/hive_bootstrap.dart';
 import 'data/hive/models/recent_song_entry.dart';
 import 'data/repositories/lyrics_page_repository.dart';
-import 'data/repositories/lyrics_repository.dart';
 import 'data/repositories/shared_lyrics_cache.dart';
 import 'song_detection/now_playing_model.dart';
 import 'song_detection/now_playing_watcher.dart';
@@ -94,9 +93,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   String? _fetchedTrackKey;
   NowPlaying? _nowPlaying;
   late final NowPlayingWatcher _watcher;
-  late final LyricsRepository _lyricsRepository = LyricsRepository(
-    cacheBox: widget.boxes.lyrics,
-  );
   late final LyricsPageRepository _lyricsPageRepository = LyricsPageRepository(
     cacheBox: widget.boxes.lyricsPageUrls,
     searchClient: _perplexityApiKey.isEmpty
@@ -233,7 +229,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         nowPlaying = latest;
       }
     }
-    if (mounted) setState(() => _lyricsStatus = '가사 검색 중...');
+    if (mounted) setState(() => _lyricsStatus = '가사 불러오는 중');
     // Marks this as the current track for as long as its fetch is running — if the song
     // changes again before it finishes (a fast skip, or several in a row), whichever fetch
     // completes will check this before doing anything, so a slower/earlier one that resolves
@@ -241,19 +237,19 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     // the now-current song's status with the one that used to be playing.
     final requestedTrackKey = nowPlaying.trackKey;
     _latestRequestedTrackKey = requestedTrackKey;
-    final result = await _lyricsRepository.getLyrics(
+    // Only reads whatever's already cached (locally or shared) — never triggers (and pays for)
+    // an LLM search just because a song started playing; that only happens when the user
+    // actually opens "가사 보기".
+    final cachedUrl = await _lyricsPageRepository.peekCachedUrl(
       title: nowPlaying.title,
       artist: nowPlaying.artist ?? '',
-      durationSeconds: nowPlaying.durationMs > 0
-          ? (nowPlaying.durationMs / 1000).round()
-          : null,
     );
     if (_latestRequestedTrackKey != requestedTrackKey) {
       return; // superseded — drop this result
     }
     _fetchedTrackKey = requestedTrackKey;
-    if (mounted) setState(() => _lyricsStatus = _statusFor(result));
-    if (result.found) await _recordRecentSong(nowPlaying);
+    if (mounted) setState(() => _lyricsStatus = _statusFor(cachedUrl));
+    await _recordRecentSong(nowPlaying);
   }
 
   // Called whenever the app just became visible — if track changes were being skipped while
@@ -370,14 +366,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _songSearchFocusNode.unfocus();
   }
 
-  String _statusFor(LyricsResult result) {
-    final cacheSuffix = result.fromCache ? ' (저장됨)' : '';
-    if (!result.found) return '가사를 찾을 수 없음$cacheSuffix';
-    final hasPhonetic = result.lines.any((line) => line.phonetic != null);
-    final hasTranslation = result.lines.any((line) => line.translation != null);
-    final tiers = [if (hasPhonetic) '독음', if (hasTranslation) '번역'];
-    final tierLabel = tiers.isEmpty ? '원문만' : tiers.join(' · ');
-    return '가사 로드됨 · $tierLabel$cacheSuffix';
+  // [cachedUrl]: null = neither cache has an answer for this song yet (never looked up), an
+  // empty string = a confirmed miss, anything else = the cached lyrics-page URL.
+  String _statusFor(String? cachedUrl) {
+    if (cachedUrl == null) return '';
+    if (cachedUrl.isEmpty) return '가사를 찾을 수 없음';
+    return '가사 로드됨';
   }
 
   @override

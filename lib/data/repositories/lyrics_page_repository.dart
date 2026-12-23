@@ -90,4 +90,22 @@ class LyricsPageRepository {
     await shared?.report(resolvedKey, result.url);
     return result.url;
   }
+
+  /// Checks only the local and shared caches — never calls the LLM — for a passive "do we
+  /// already know the answer for this song" read, e.g. a home-screen status badge that
+  /// shouldn't itself trigger (and pay for) a search just because a song started playing.
+  /// Same convention as [findLyricsPageUrl]: null means neither cache has an answer yet, an
+  /// empty string means a confirmed miss, anything else is the found URL.
+  Future<String?> peekCachedUrl({
+    required String title,
+    required String artist,
+  }) async {
+    final preResolved = TitleNormalizer.resolveCoverOriginal(title);
+    final lookupTitle = preResolved?.title ?? title;
+    final lookupArtist = preResolved?.artist ?? artist;
+    final key = TitleNormalizer.cacheKey(lookupTitle, lookupArtist);
+    final cached = _cacheBox.get(key);
+    if (cached != null) return cached;
+    return _shared?.find(key);
+  }
 }
