@@ -26,9 +26,11 @@ class MetalTheme {
 
   // Flags a song this device (or another, via the shared cache) already confirmed has no
   // lyrics page, so it reads as "known dead end" rather than looking identical to a song that
-  // just hasn't been checked yet — a dusty rose, since this is informational, not a failure state.
-  static const Color noLyricsAccent = Color(0xFFC97A9B);
-  static const Color noLyricsBackground = Color(0x1EC97A9B);
+  // just hasn't been checked yet — a cool slate-blue, deliberately off the page's all-pink
+  // palette (the earlier dusty-rose version blended into the pink card/background and was easy
+  // to miss) so this tile's tint actually stands out instead of reading as more theme color.
+  static const Color noLyricsAccent = Color(0xFF6E7A99);
+  static const Color noLyricsBackground = Color(0x1E6E7A99);
 
   // Flags a song with open user reports (see NoLyricsTile's reportCount) — a warm amber/orange
   // tone, deliberately distinct from noLyricsAccent's rose so the two states read apart at a

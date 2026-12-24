@@ -83,7 +83,10 @@ class _MyReportsPageState extends State<MyReportsPage> {
             ],
           ),
           if (artist.isNotEmpty)
-            Text(artist, style: const TextStyle(color: MetalTheme.textSecondary)),
+            Text(
+              artist,
+              style: const TextStyle(color: MetalTheme.textSecondary),
+            ),
           const SizedBox(height: 6),
           Text(
             statusLine,
@@ -93,7 +96,10 @@ class _MyReportsPageState extends State<MyReportsPage> {
             const SizedBox(height: 4),
             Text(
               dateLine,
-              style: const TextStyle(color: MetalTheme.textMuted, fontSize: 11.5),
+              style: const TextStyle(
+                color: MetalTheme.textMuted,
+                fontSize: 11.5,
+              ),
             ),
           ],
         ],
@@ -103,6 +109,13 @@ class _MyReportsPageState extends State<MyReportsPage> {
 
   @override
   Widget build(BuildContext context) {
+    final screenWidth = MediaQuery.of(context).size.width;
+    // Matches SavedSongsListPage's own title styling exactly, so the two list screens' app bars
+    // read as the same visual family instead of one using the theme's default AppBar title style.
+    final titleStyle = TextStyle(
+      color: MetalTheme.textPrimary,
+      fontSize: screenWidth * 0.05,
+    );
     final openStream = _reportService.myReports();
     final resolvedStream = _reportService.myResolvedReports();
     if (openStream == null || resolvedStream == null) {
@@ -112,10 +125,13 @@ class _MyReportsPageState extends State<MyReportsPage> {
           backgroundColor: MetalTheme.base,
           foregroundColor: MetalTheme.textPrimary,
           elevation: 0,
-          title: const Text('내가 신고한 목록'),
+          title: Text('내가 신고한 목록', style: titleStyle),
         ),
         body: const Center(
-          child: Text('로그인이 필요해요', style: TextStyle(color: MetalTheme.textSecondary)),
+          child: Text(
+            '로그인이 필요해요',
+            style: TextStyle(color: MetalTheme.textSecondary),
+          ),
         ),
       );
     }
@@ -125,137 +141,155 @@ class _MyReportsPageState extends State<MyReportsPage> {
         backgroundColor: MetalTheme.base,
         foregroundColor: MetalTheme.textPrimary,
         elevation: 0,
-        title: const Text('내가 신고한 목록'),
+        title: Text('내가 신고한 목록', style: titleStyle),
       ),
-      body: Container(
-        decoration: const BoxDecoration(gradient: MetalTheme.backgroundGradient),
-        child: SafeArea(
-          top: false,
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _sectionHeader('처리 대기 중'),
-                StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-                  stream: openStream,
-                  builder: (context, snapshot) {
-                    if (snapshot.connectionState == ConnectionState.waiting) {
-                      return const Padding(
-                        padding: EdgeInsets.symmetric(vertical: 16),
-                        child: Center(
-                          child: CircularProgressIndicator(color: MetalTheme.textSecondary),
-                        ),
-                      );
-                    }
-                    final docs = _sortedByField(snapshot.data, 'reportedAt');
-                    if (docs.isEmpty) {
-                      return const Padding(
-                        padding: EdgeInsets.symmetric(vertical: 8),
-                        child: Text(
-                          '처리 대기 중인 신고가 없어요',
-                          style: TextStyle(color: MetalTheme.textSecondary),
-                        ),
-                      );
-                    }
-                    return Column(
-                      children: [
-                        for (final doc in docs) ...[
-                          Builder(
-                            builder: (context) {
-                              final data = doc.data();
-                              final url = data['url'] as String?;
-                              return _reportCard(
-                                title: data['title'] as String? ?? '(제목 없음)',
-                                artist: data['artist'] as String? ?? '',
-                                statusLine: url != null && url.isNotEmpty
-                                    ? '가사가 없거나 별로라고 신고함'
-                                    : '가사를 찾을 수 없음으로 신고함',
-                                statusColor: MetalTheme.noLyricsAccent,
-                                dateLine: _formatDate(data['reportedAt'] as Timestamp?),
-                              );
-                            },
+      // SizedBox.expand forces the gradient to cover the full body area regardless of how much
+      // content the ScrollView holds — without it, a short list (few/no reports) leaves the
+      // area below the content showing the Scaffold's own flat backgroundColor instead of the
+      // gradient.
+      body: SizedBox.expand(
+        child: Container(
+          decoration: const BoxDecoration(
+            gradient: MetalTheme.backgroundGradient,
+          ),
+          child: SafeArea(
+            top: false,
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _sectionHeader('처리 대기 중'),
+                  StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                    stream: openStream,
+                    builder: (context, snapshot) {
+                      if (snapshot.connectionState == ConnectionState.waiting) {
+                        return const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 16),
+                          child: Center(
+                            child: CircularProgressIndicator(
+                              color: MetalTheme.textSecondary,
+                            ),
                           ),
-                          const SizedBox(height: 8),
+                        );
+                      }
+                      final docs = _sortedByField(snapshot.data, 'reportedAt');
+                      if (docs.isEmpty) {
+                        return const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 8),
+                          child: Text(
+                            '처리 대기 중인 신고가 없어요',
+                            style: TextStyle(color: MetalTheme.textSecondary),
+                          ),
+                        );
+                      }
+                      return Column(
+                        children: [
+                          for (final doc in docs) ...[
+                            Builder(
+                              builder: (context) {
+                                final data = doc.data();
+                                final url = data['url'] as String?;
+                                return _reportCard(
+                                  title: data['title'] as String? ?? '(제목 없음)',
+                                  artist: data['artist'] as String? ?? '',
+                                  statusLine: url != null && url.isNotEmpty
+                                      ? '가사가 없거나 별로라고 신고함'
+                                      : '가사를 찾을 수 없음으로 신고함',
+                                  statusColor: MetalTheme.noLyricsAccent,
+                                  dateLine: _formatDate(
+                                    data['reportedAt'] as Timestamp?,
+                                  ),
+                                );
+                              },
+                            ),
+                            const SizedBox(height: 8),
+                          ],
                         ],
-                      ],
-                    );
-                  },
-                ),
-                const SizedBox(height: 24),
-                _sectionHeader('처리된 신고'),
-                StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-                  stream: resolvedStream,
-                  builder: (context, snapshot) {
-                    if (snapshot.connectionState == ConnectionState.waiting) {
-                      return const Padding(
-                        padding: EdgeInsets.symmetric(vertical: 16),
-                        child: Center(
-                          child: CircularProgressIndicator(color: MetalTheme.textSecondary),
-                        ),
                       );
-                    }
-                    final docs = _sortedByField(snapshot.data, 'resolvedAt');
-                    if (docs.isEmpty) {
-                      return const Padding(
-                        padding: EdgeInsets.symmetric(vertical: 8),
-                        child: Text(
-                          '아직 처리된 신고가 없어요',
-                          style: TextStyle(color: MetalTheme.textSecondary),
-                        ),
-                      );
-                    }
-                    return Column(
-                      children: [
-                        for (final doc in docs) ...[
-                          Builder(
-                            builder: (context) {
-                              final data = doc.data();
-                              final resolution = data['resolution'] as String?;
-                              final isFixed = resolution == 'fixed';
-                              return _reportCard(
-                                title: data['title'] as String? ?? '(제목 없음)',
-                                artist: data['artist'] as String? ?? '',
-                                statusLine: isFixed
-                                    ? '가사 페이지가 수정됐어요'
-                                    : '운영자가 확인했어요 (별도 조치 없음)',
-                                statusColor: isFixed
-                                    ? const Color(0xFF7FBF7F)
-                                    : MetalTheme.textMuted,
-                                dateLine: _formatDate(data['resolvedAt'] as Timestamp?),
-                                badge: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                    vertical: 3,
+                    },
+                  ),
+                  const SizedBox(height: 24),
+                  _sectionHeader('처리된 신고'),
+                  StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                    stream: resolvedStream,
+                    builder: (context, snapshot) {
+                      if (snapshot.connectionState == ConnectionState.waiting) {
+                        return const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 16),
+                          child: Center(
+                            child: CircularProgressIndicator(
+                              color: MetalTheme.textSecondary,
+                            ),
+                          ),
+                        );
+                      }
+                      final docs = _sortedByField(snapshot.data, 'resolvedAt');
+                      if (docs.isEmpty) {
+                        return const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 8),
+                          child: Text(
+                            '아직 처리된 신고가 없어요',
+                            style: TextStyle(color: MetalTheme.textSecondary),
+                          ),
+                        );
+                      }
+                      return Column(
+                        children: [
+                          for (final doc in docs) ...[
+                            Builder(
+                              builder: (context) {
+                                final data = doc.data();
+                                final resolution =
+                                    data['resolution'] as String?;
+                                final isFixed = resolution == 'fixed';
+                                return _reportCard(
+                                  title: data['title'] as String? ?? '(제목 없음)',
+                                  artist: data['artist'] as String? ?? '',
+                                  statusLine: isFixed
+                                      ? '가사 페이지가 수정됐어요'
+                                      : '운영자가 확인했어요 (별도 조치 없음)',
+                                  statusColor: isFixed
+                                      ? const Color(0xFF7FBF7F)
+                                      : MetalTheme.textMuted,
+                                  dateLine: _formatDate(
+                                    data['resolvedAt'] as Timestamp?,
                                   ),
-                                  decoration: BoxDecoration(
-                                    color: (isFixed
+                                  badge: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 3,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color:
+                                          (isFixed
+                                                  ? const Color(0xFF7FBF7F)
+                                                  : MetalTheme.textMuted)
+                                              .withValues(alpha: 0.16),
+                                      borderRadius: BorderRadius.circular(999),
+                                    ),
+                                    child: Text(
+                                      isFixed ? '해결됨' : '확인함',
+                                      style: TextStyle(
+                                        color: isFixed
                                             ? const Color(0xFF7FBF7F)
-                                            : MetalTheme.textMuted)
-                                        .withValues(alpha: 0.16),
-                                    borderRadius: BorderRadius.circular(999),
-                                  ),
-                                  child: Text(
-                                    isFixed ? '해결됨' : '확인함',
-                                    style: TextStyle(
-                                      color: isFixed
-                                          ? const Color(0xFF7FBF7F)
-                                          : MetalTheme.textMuted,
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w700,
+                                            : MetalTheme.textMuted,
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                      ),
                                     ),
                                   ),
-                                ),
-                              );
-                            },
-                          ),
-                          const SizedBox(height: 8),
+                                );
+                              },
+                            ),
+                            const SizedBox(height: 8),
+                          ],
                         ],
-                      ],
-                    );
-                  },
-                ),
-              ],
+                      );
+                    },
+                  ),
+                ],
+              ),
             ),
           ),
         ),

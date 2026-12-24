@@ -67,7 +67,7 @@ dev_dependencies:
 flutter_launcher_icons:
   android: true
   image_path: "assets/icon/app_icon_full.png"
-  adaptive_icon_background: "#0B0A14"
+  adaptive_icon_background: "#FFF3F6"
   adaptive_icon_foreground: "assets/icon/app_icon_foreground.png"
 
 # For information on the generic Dart part of this file, see the

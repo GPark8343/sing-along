@@ -70,6 +70,13 @@ class LyricsReportService {
       // they already flagged) doesn't inflate lyricsPages.reportCount a second time — that
       // field is meant to track distinct reporters, not raw report() calls.
       final isNewReporter = !existingUids.contains(user.uid);
+      // The admin resolving a report deletes this doc entirely (see admin/lyrics-admin.html's
+      // resolve()), so its absence here means this report starts a fresh cycle — not just "the
+      // first report ever". Without this, lyricsPages.reportCount (a separate, never-deleted
+      // field) would keep adding this cycle's reporters on top of every past, already-resolved
+      // cycle's count, showing a stale inflated number for a song that's actually only been
+      // reported once since it was last fixed.
+      final isNewCycle = !existing.exists;
 
       final songDoc = await _firestore.collection('lyricsPages').doc(cacheKey).get();
       final songData = songDoc.data();
@@ -118,7 +125,11 @@ class LyricsReportService {
         final songUpdate = <String, dynamic>{
           'lastReportedAt': FieldValue.serverTimestamp(),
         };
-        if (isNewReporter) songUpdate['reportCount'] = FieldValue.increment(1);
+        if (isNewCycle) {
+          songUpdate['reportCount'] = 1;
+        } else if (isNewReporter) {
+          songUpdate['reportCount'] = FieldValue.increment(1);
+        }
         await _firestore
             .collection('lyricsPages')
             .doc(cacheKey)

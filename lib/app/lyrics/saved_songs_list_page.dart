@@ -64,7 +64,10 @@ class _SavedSongsListPageState extends State<SavedSongsListPage> {
       context: context,
       builder: (context) => AlertDialog(
         backgroundColor: MetalTheme.surfaceDark,
-        title: const Text('저장된 곡 삭제', style: TextStyle(color: MetalTheme.textPrimary)),
+        title: const Text(
+          '저장된 곡 삭제',
+          style: TextStyle(color: MetalTheme.textPrimary),
+        ),
         content: Text(
           '"${entry.title}"${entry.artist.isEmpty ? '' : ' - ${entry.artist}'}을(를) 삭제할까요?\n저장된 가사도 함께 삭제되며 되돌릴 수 없어요.',
           style: const TextStyle(color: MetalTheme.textSecondary),
@@ -96,88 +99,98 @@ class _SavedSongsListPageState extends State<SavedSongsListPage> {
         elevation: 0,
         title: Text(
           '저장된 곡 (${_songs.length})',
-          style: TextStyle(color: MetalTheme.textPrimary, fontSize: screenWidth * 0.05),
+          style: TextStyle(
+            color: MetalTheme.textPrimary,
+            fontSize: screenWidth * 0.05,
+          ),
         ),
       ),
-      body: Container(
-        decoration: const BoxDecoration(
-          gradient: MetalTheme.backgroundGradient,
-        ),
-        child: SafeArea(
-          top: false,
-          child: Column(
-            children: [
-              Padding(
-                padding: EdgeInsets.fromLTRB(
-                  MediaQuery.of(context).size.width * 0.0444,
-                  16,
-                  MediaQuery.of(context).size.width * 0.0444,
-                  8,
+      // SizedBox.expand forces the gradient to cover the full body area regardless of how many
+      // songs are in the list — without it, a short list leaves the area below the content
+      // showing the Scaffold's own flat backgroundColor instead of the gradient.
+      body: SizedBox.expand(
+        child: Container(
+          decoration: const BoxDecoration(
+            gradient: MetalTheme.backgroundGradient,
+          ),
+          child: SafeArea(
+            top: false,
+            child: Column(
+              children: [
+                Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    MediaQuery.of(context).size.width * 0.0444,
+                    16,
+                    MediaQuery.of(context).size.width * 0.0444,
+                    8,
+                  ),
+                  child: _buildSearchField(context),
                 ),
-                child: _buildSearchField(context),
-              ),
-              Expanded(
-                child: _songs.isEmpty
-                    ? const Center(
-                        child: Text(
-                          '저장된 곡이 없습니다',
-                          style: TextStyle(color: MetalTheme.textMuted),
+                Expanded(
+                  child: _songs.isEmpty
+                      ? const Center(
+                          child: Text(
+                            '저장된 곡이 없습니다',
+                            style: TextStyle(color: MetalTheme.textMuted),
+                          ),
+                        )
+                      : filtered.isEmpty
+                      ? const Center(
+                          child: Text(
+                            '일치하는 곡이 없습니다',
+                            style: TextStyle(color: MetalTheme.textMuted),
+                          ),
+                        )
+                      : ListView.separated(
+                          padding: EdgeInsets.fromLTRB(
+                            MediaQuery.of(context).size.width * 0.0444,
+                            0,
+                            MediaQuery.of(context).size.width * 0.0444,
+                            MediaQuery.of(context).size.height * 0.02,
+                          ),
+                          itemCount: filtered.length,
+                          separatorBuilder: (context, index) =>
+                              const SizedBox(height: 8),
+                          itemBuilder: (context, index) {
+                            final entry = filtered[index];
+                            return Dismissible(
+                              key: ValueKey(entry.cacheKey),
+                              direction: DismissDirection.endToStart,
+                              background: Container(
+                                alignment: Alignment.centerRight,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 20,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: Colors.redAccent.withValues(
+                                    alpha: 0.85,
+                                  ),
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: const Icon(
+                                  Icons.delete_outline,
+                                  color: Colors.white,
+                                ),
+                              ),
+                              confirmDismiss: (_) => _confirmDelete(entry),
+                              onDismissed: (_) {
+                                setState(() => _songs.remove(entry));
+                                widget.onDelete(entry);
+                              },
+                              child: MetalCard(
+                                padding: EdgeInsets.zero,
+                                child: SongTile(
+                                  key: ValueKey(entry.cacheKey),
+                                  entry: entry,
+                                  onTap: () => widget.onOpen(entry),
+                                ),
+                              ),
+                            );
+                          },
                         ),
-                      )
-                    : filtered.isEmpty
-                    ? const Center(
-                        child: Text(
-                          '일치하는 곡이 없습니다',
-                          style: TextStyle(color: MetalTheme.textMuted),
-                        ),
-                      )
-                    : ListView.separated(
-                        padding: EdgeInsets.fromLTRB(
-                          MediaQuery.of(context).size.width * 0.0444,
-                          0,
-                          MediaQuery.of(context).size.width * 0.0444,
-                          MediaQuery.of(context).size.height * 0.02,
-                        ),
-                        itemCount: filtered.length,
-                        separatorBuilder: (context, index) =>
-                            const SizedBox(height: 8),
-                        itemBuilder: (context, index) {
-                          final entry = filtered[index];
-                          return Dismissible(
-                            key: ValueKey(entry.cacheKey),
-                            direction: DismissDirection.endToStart,
-                            background: Container(
-                              alignment: Alignment.centerRight,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 20,
-                              ),
-                              decoration: BoxDecoration(
-                                color: Colors.redAccent.withValues(alpha: 0.85),
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              child: const Icon(
-                                Icons.delete_outline,
-                                color: Colors.white,
-                              ),
-                            ),
-                            confirmDismiss: (_) => _confirmDelete(entry),
-                            onDismissed: (_) {
-                              setState(() => _songs.remove(entry));
-                              widget.onDelete(entry);
-                            },
-                            child: MetalCard(
-                              padding: EdgeInsets.zero,
-                              child: SongTile(
-                                key: ValueKey(entry.cacheKey),
-                                entry: entry,
-                                onTap: () => widget.onOpen(entry),
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-              ),
-            ],
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -192,7 +205,10 @@ class _SavedSongsListPageState extends State<SavedSongsListPage> {
     return TextField(
       controller: _searchController,
       onChanged: (value) => setState(() => _query = value),
-      style: TextStyle(color: MetalTheme.textPrimary, fontSize: screenWidth * textRatio),
+      style: TextStyle(
+        color: MetalTheme.textPrimary,
+        fontSize: screenWidth * textRatio,
+      ),
       decoration: InputDecoration(
         hintText: '곡 제목이나 가수로 검색',
         hintStyle: TextStyle(

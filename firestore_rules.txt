@@ -7,10 +7,13 @@ service cloud.firestore {
     function isReportBump() {
       let changed = request.resource.data.diff(resource.data).affectedKeys();
       let oldCount = ('reportCount' in resource.data) && (resource.data.reportCount is int) ? resource.data.reportCount : 0;
+      // reportCount == 1 is a fresh report cycle starting after an admin resolve (see
+      // LyricsReportService.report()'s isNewCycle) — accepted alongside the normal oldCount+1
+      // bump since this field is just a display counter, not anything security-sensitive.
       return request.auth != null
         && changed.hasOnly(['reportCount', 'lastReportedAt'])
         && 'lastReportedAt' in changed
-        && (!('reportCount' in changed) || request.resource.data.reportCount == oldCount + 1);
+        && (!('reportCount' in changed) || request.resource.data.reportCount == oldCount + 1 || request.resource.data.reportCount == 1);
     }
     match /lyricsPages/{cacheKey} {
       allow read: if true;

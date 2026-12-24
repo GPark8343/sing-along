@@ -290,19 +290,30 @@
     dislikeWebsite: '웹사이트가 맘에 안듬',
   };
 
+  // Same open/closed timestamp comparison the app side uses for a tile's "신고됨" tint (see
+  // SongTile) — a report is still open iff it's been reported at all and that report hasn't
+  // been resolved since. Reused below so a song that's both "가사 없음" AND currently reported
+  // shows up only in "접수된 신고", not duplicated into "가사를 찾을 수 없는 곡" too.
+  function isReportOpen(data) {
+    if (!data.lastReportedAt) return false;
+    if (!data.reportResolvedAt) return true;
+    return data.reportResolvedAt.toMillis() < data.lastReportedAt.toMillis();
+  }
+
   async function loadMissing() {
     listEl.innerHTML = '<div class="loading">불러오는 중...</div>';
     statusEl.textContent = '';
     try {
       const snapshot = await db.collection('lyricsPages').where('url', '==', '').get();
-      if (snapshot.empty) {
+      const docs = snapshot.docs.filter((doc) => !isReportOpen(doc.data()));
+      if (!docs.length) {
         listEl.innerHTML = '<div class="empty">가사를 못 찾은 곡이 없어요 🎉</div>';
         statusEl.textContent = '';
         return;
       }
-      statusEl.textContent = snapshot.size + '곡';
+      statusEl.textContent = docs.length + '곡';
       listEl.innerHTML = '';
-      snapshot.forEach((doc) => {
+      docs.forEach((doc) => {
         listEl.appendChild(buildRow(doc.id, doc.data()));
       });
     } catch (e) {

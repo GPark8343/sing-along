@@ -343,134 +343,159 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             ),
           ],
         ),
-        body: Stack(
-          children: [
-            Container(
-              decoration: const BoxDecoration(
-                gradient: MetalTheme.backgroundGradient,
-              ),
-              child: SafeArea(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      PermissionOnboarding(
-                        status: _permissionStatus,
-                        onRequestNotificationAccess: () async {
-                          await NotificationBridge.openNotificationListenerSettings();
-                        },
-                      ),
-                      // Tighter when the permission section above is already collapsed to its
-                      // compact granted-row form (the common case) than when it's still showing full
-                      // cards.
-                      SizedBox(height: _permissionStatus.allGranted ? 12 : 24),
-                      MetalCard(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                Icon(
-                                  Icons.graphic_eq,
-                                  size: screenWidth * sectionIconRatio,
-                                  color: MetalTheme.steel,
-                                ),
-                                const SizedBox(width: 8),
+        // SizedBox.expand forces the gradient to cover the full body area regardless of how
+        // much content the ScrollView holds — without it (Stack sizes to its biggest
+        // non-positioned child, which otherwise shrink-wraps to content), a short content list
+        // leaves the area below it showing the Scaffold's own flat backgroundColor instead of
+        // the gradient.
+        body: SizedBox.expand(
+          child: Stack(
+            children: [
+              Container(
+                decoration: const BoxDecoration(
+                  gradient: MetalTheme.backgroundGradient,
+                ),
+                child: SafeArea(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        PermissionOnboarding(
+                          status: _permissionStatus,
+                          onRequestNotificationAccess: () async {
+                            await NotificationBridge.openNotificationListenerSettings();
+                          },
+                        ),
+                        // Tighter when the permission section above is already collapsed to its
+                        // compact granted-row form (the common case) than when it's still showing full
+                        // cards.
+                        SizedBox(
+                          height: _permissionStatus.allGranted ? 12 : 24,
+                        ),
+                        MetalCard(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Icon(
+                                    Icons.graphic_eq,
+                                    size: screenWidth * sectionIconRatio,
+                                    color: MetalTheme.steel,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    '현재 재생 중',
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .titleMedium
+                                        ?.copyWith(letterSpacing: 0.3),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 10),
+                              if (_nowPlaying == null)
+                                const Text(
+                                  '감지된 곡이 없습니다 — 다른 앱에서 음악을 재생해보세요',
+                                  style: TextStyle(
+                                    color: MetalTheme.textSecondary,
+                                  ),
+                                )
+                              else if (!SupportedMusicApps.isSupported(
+                                _nowPlaying!.packageName,
+                              ))
                                 Text(
-                                  '현재 재생 중',
-                                  style: Theme.of(context).textTheme.titleMedium
-                                      ?.copyWith(letterSpacing: 0.3),
+                                  '지원하지 않는 앱에서 재생 중이에요 — '
+                                  '${SupportedMusicApps.displayNames.join(', ')}만 지원해요',
+                                  style: const TextStyle(
+                                    color: MetalTheme.textSecondary,
+                                  ),
+                                )
+                              else ...[
+                                Text(
+                                  _nowPlaying!.title,
+                                  style: Theme.of(context).textTheme.bodyLarge
+                                      ?.copyWith(fontWeight: FontWeight.w600),
+                                ),
+                                Text(
+                                  _nowPlaying!.artist ?? '',
+                                  style: const TextStyle(
+                                    color: MetalTheme.textSecondary,
+                                  ),
                                 ),
                               ],
-                            ),
-                            const SizedBox(height: 10),
-                            if (_nowPlaying == null)
-                              const Text(
-                                '감지된 곡이 없습니다 — 다른 앱에서 음악을 재생해보세요',
-                                style: TextStyle(
-                                  color: MetalTheme.textSecondary,
-                                ),
-                              )
-                            else if (!SupportedMusicApps.isSupported(_nowPlaying!.packageName))
-                              Text(
-                                '지원하지 않는 앱에서 재생 중이에요 — '
-                                '${SupportedMusicApps.displayNames.join(', ')}만 지원해요',
-                                style: const TextStyle(
-                                  color: MetalTheme.textSecondary,
-                                ),
-                              )
-                            else ...[
-                              Text(
-                                _nowPlaying!.title,
-                                style: Theme.of(context).textTheme.bodyLarge
-                                    ?.copyWith(fontWeight: FontWeight.w600),
-                              ),
-                              Text(
-                                _nowPlaying!.artist ?? '',
-                                style: const TextStyle(
-                                  color: MetalTheme.textSecondary,
-                                ),
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 24),
-                      if (_nowPlaying != null &&
-                          SupportedMusicApps.isSupported(_nowPlaying!.packageName))
-                        MetalButton(
-                          icon: Icons.lyrics_outlined,
-                          label: '가사 보기',
-                          onPressed: _showLyricsForCurrentSong,
-                        ),
-                      const SizedBox(height: 20),
-                      ..._buildRecentSongsSection(context),
-                      const SizedBox(height: 24),
-                      InkWell(
-                        borderRadius: BorderRadius.circular(8),
-                        onTap: () => Navigator.of(context).push(
-                          _fadeThroughRoute(const MyReportsPage()),
-                        ),
-                        child: const Padding(
-                          padding: EdgeInsets.symmetric(vertical: 4),
-                          child: Row(
-                            children: [
-                              Icon(Icons.flag_outlined, color: MetalTheme.textMuted, size: 18),
-                              SizedBox(width: 8),
-                              Text(
-                                '내가 신고한 목록',
-                                style: TextStyle(color: MetalTheme.textSecondary),
-                              ),
-                              Spacer(),
-                              Icon(Icons.chevron_right, color: MetalTheme.textMuted, size: 18),
                             ],
                           ),
                         ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-            // Blocks every control on the screen below it (not just the logout button itself)
-            // while signing out — whatever the user does here, it should just resolve to
-            // AuthGate swapping this page for LoginPage once the sign-out finishes, not let a
-            // stray tap on something else race against that.
-            if (_signingOut)
-              Positioned.fill(
-                child: AbsorbPointer(
-                  child: Container(
-                    color: Colors.black54,
-                    child: const Center(
-                      child: CircularProgressIndicator(
-                        color: MetalTheme.steelBright,
-                      ),
+                        const SizedBox(height: 24),
+                        if (_nowPlaying != null &&
+                            SupportedMusicApps.isSupported(
+                              _nowPlaying!.packageName,
+                            ))
+                          MetalButton(
+                            icon: Icons.lyrics_outlined,
+                            label: '가사 보기',
+                            onPressed: _showLyricsForCurrentSong,
+                          ),
+                        const SizedBox(height: 20),
+                        ..._buildRecentSongsSection(context),
+                        const SizedBox(height: 24),
+                        InkWell(
+                          borderRadius: BorderRadius.circular(8),
+                          onTap: () => Navigator.of(
+                            context,
+                          ).push(_fadeThroughRoute(const MyReportsPage())),
+                          child: const Padding(
+                            padding: EdgeInsets.symmetric(vertical: 4),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  Icons.flag_outlined,
+                                  color: MetalTheme.textMuted,
+                                  size: 18,
+                                ),
+                                SizedBox(width: 8),
+                                Text(
+                                  '내가 신고한 목록',
+                                  style: TextStyle(
+                                    color: MetalTheme.textSecondary,
+                                  ),
+                                ),
+                                Spacer(),
+                                Icon(
+                                  Icons.chevron_right,
+                                  color: MetalTheme.textMuted,
+                                  size: 18,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ),
               ),
-          ],
+              // Blocks every control on the screen below it (not just the logout button itself)
+              // while signing out — whatever the user does here, it should just resolve to
+              // AuthGate swapping this page for LoginPage once the sign-out finishes, not let a
+              // stray tap on something else race against that.
+              if (_signingOut)
+                Positioned.fill(
+                  child: AbsorbPointer(
+                    child: Container(
+                      color: Colors.black54,
+                      child: const Center(
+                        child: CircularProgressIndicator(
+                          color: MetalTheme.steelBright,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
     );
