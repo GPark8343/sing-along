@@ -66,6 +66,31 @@ class _FullScreenLyricsPageState extends State<FullScreenLyricsPage> {
     }
   }
 
+  // Same registrable domain as the page this screen was opened with — not just an exact host
+  // match. Naver blog (and several other Korean sites) serve the desktop URL at "blog.naver.com"
+  // but redirect a mobile WebView straight to "m.blog.naver.com" on load; an exact-host check
+  // treats that as "a different site" and bounces the whole page out to the system browser
+  // before anything ever renders. Comparing registrable domains instead keeps same-site
+  // subdomain redirects inside the WebView while still sending genuinely different domains
+  // (ads, trackers, unrelated links) out to the browser.
+  bool _isSameSite(String? host, String? allowedHost) {
+    if (host == null || allowedHost == null) return false;
+    if (host == allowedHost) return true;
+    return _registrableDomain(host) == _registrableDomain(allowedHost);
+  }
+
+  String _registrableDomain(String host) {
+    final labels = host.split('.');
+    if (labels.length <= 2) return host;
+    final tld = labels.last;
+    final second = labels[labels.length - 2];
+    // ccTLD second-level domains (example.co.kr, example.ne.jp, ...) need 3 labels kept — 2
+    // would collapse to the meaningless "co.kr" and wrongly match every ".co.kr" site.
+    final keepThree = tld.length == 2 && second.length <= 3;
+    final keep = keepThree ? 3 : 2;
+    return labels.length <= keep ? host : labels.sublist(labels.length - keep).join('.');
+  }
+
   Future<void> _lookup() async {
     final lookup = await widget.lyricsPageRepository.findLyricsPageUrl(
       title: widget.title,
@@ -88,7 +113,7 @@ class _FullScreenLyricsPageState extends State<FullScreenLyricsPage> {
       NavigationDelegate(
         onNavigationRequest: (request) {
           final host = Uri.tryParse(request.url)?.host;
-          if (host == null || host == allowedHost) {
+          if (host == null || _isSameSite(host, allowedHost)) {
             return NavigationDecision.navigate;
           }
           // A tap on a link/ad leading somewhere other than the lyrics site itself — opened in
