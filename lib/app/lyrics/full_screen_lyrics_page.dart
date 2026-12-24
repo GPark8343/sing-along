@@ -326,7 +326,16 @@ class _FullScreenLyricsPageState extends State<FullScreenLyricsPage> {
         backgroundColor: MetalTheme.base,
         foregroundColor: MetalTheme.textPrimary,
         elevation: 0,
-        title: Text(_titleAndArtist, overflow: TextOverflow.ellipsis),
+        // Taller than the default toolbar height, and the title allowed to wrap to 2 lines —
+        // the default single-line + ellipsis was clipping most real title/artist combos instead
+        // of just the rare extreme-length ones.
+        toolbarHeight: 72,
+        title: Text(
+          _titleAndArtist,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(fontSize: 16, height: 1.25),
+        ),
         actions: _webpageUrl != null
             ? [
                 IconButton(

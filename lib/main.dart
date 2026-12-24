@@ -43,14 +43,17 @@ void main() async {
   if (googleWebClientId.isNotEmpty) {
     await GoogleSignIn.instance.initialize(serverClientId: googleWebClientId);
   }
-  // Every screen shares the same MetalTheme.base background, so this is set once globally
-  // rather than per-page — otherwise the system nav bar defaults to its own light/gray chrome,
-  // which stands out against this app's dark theme.
+  // Every screen shares the same background gradient, so this is set once globally rather than
+  // per-page — otherwise the system nav bar defaults to its own light/gray chrome, which stands
+  // out against this app's theme. Matched to the gradient's own bottom stop (not MetalTheme.base,
+  // which is a touch lighter) so the nav bar doesn't read as a separate, whiter strip below it.
   SystemChrome.setSystemUIOverlayStyle(
     const SystemUiOverlayStyle(
-      systemNavigationBarColor: MetalTheme.base,
-      systemNavigationBarIconBrightness: Brightness.light,
-      systemNavigationBarDividerColor: MetalTheme.base,
+      systemNavigationBarColor: MetalTheme.backgroundGradientBottom,
+      // Dark icons — this is a light theme now, light icons on a light nav bar would be nearly
+      // invisible.
+      systemNavigationBarIconBrightness: Brightness.dark,
+      systemNavigationBarDividerColor: MetalTheme.backgroundGradientBottom,
       // On Android 15+ (edge-to-edge enforced for apps targeting API 35+, which this one
       // does), the OS paints a translucent contrast scrim over the nav bar color by default —
       // without turning that off, our exact color gets washed out lighter than intended.
@@ -292,6 +295,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     return PopScope(
       canPop: !_signingOut,
       child: Scaffold(
+        // Android 15+'s enforced edge-to-edge means the system nav bar is transparent and
+        // whatever's actually laid out behind it shows through — without extendBody, Scaffold
+        // reserves that strip for system UI and never paints its own body there at all, leaving
+        // a plain white box (the window's base background) instead of this gradient.
+        extendBody: true,
         appBar: AppBar(
           title: Row(
             mainAxisSize: MainAxisSize.min,
@@ -343,13 +351,16 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             ),
           ],
         ),
-        // SizedBox.expand forces the gradient to cover the full body area regardless of how
-        // much content the ScrollView holds — without it (Stack sizes to its biggest
-        // non-positioned child, which otherwise shrink-wraps to content), a short content list
-        // leaves the area below it showing the Scaffold's own flat backgroundColor instead of
-        // the gradient.
+        // StackFit.expand forces the gradient Container (Stack's one non-positioned child) to
+        // size to the Stack's own full extent — the default StackFit.loose instead gives it only
+        // a loose constraint, so it was still shrinking to match whatever the "현재 재생 중" card
+        // and scroll content added up to; a short song title (shorter card) or a short saved-songs
+        // list meant that total fell short of the screen, leaving the gap below it showing the
+        // Scaffold's own flat backgroundColor instead of the gradient. SizedBox.expand still
+        // matters too, so the Stack itself is asked to be the full body size in the first place.
         body: SizedBox.expand(
           child: Stack(
+            fit: StackFit.expand,
             children: [
               Container(
                 decoration: const BoxDecoration(

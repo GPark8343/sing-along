@@ -121,6 +121,8 @@ class _MyReportsPageState extends State<MyReportsPage> {
     if (openStream == null || resolvedStream == null) {
       return Scaffold(
         backgroundColor: MetalTheme.base,
+        // See the main build()'s Scaffold below for why this is needed.
+        extendBody: true,
         appBar: AppBar(
           backgroundColor: MetalTheme.base,
           foregroundColor: MetalTheme.textPrimary,
@@ -137,6 +139,11 @@ class _MyReportsPageState extends State<MyReportsPage> {
     }
     return Scaffold(
       backgroundColor: MetalTheme.base,
+      // Android 15+'s enforced edge-to-edge means the system nav bar is transparent and
+      // whatever's actually laid out behind it shows through — without extendBody, Scaffold
+      // reserves that strip for system UI and never paints its own body there at all, leaving
+      // a plain white box (the window's base background) instead of this gradient.
+      extendBody: true,
       appBar: AppBar(
         backgroundColor: MetalTheme.base,
         foregroundColor: MetalTheme.textPrimary,

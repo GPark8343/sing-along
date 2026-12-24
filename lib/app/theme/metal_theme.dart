@@ -38,10 +38,16 @@ class MetalTheme {
   static const Color reportedAccent = Color(0xFFE2984F);
   static const Color reportedBackground = Color(0x1EE2984F);
 
+  // Named separately (not just inlined in backgroundGradient below) so main.dart's
+  // systemNavigationBarColor can match this exact bottom stop — using MetalTheme.base there
+  // instead left a visible seam, since base (FFF8FA) is a touch lighter than where the
+  // gradient itself actually ends (FDE6ED).
+  static const Color backgroundGradientBottom = Color(0xFFFDE6ED);
+
   static const LinearGradient backgroundGradient = LinearGradient(
     begin: Alignment.topCenter,
     end: Alignment.bottomCenter,
-    colors: [Color(0xFFFFF3F6), Color(0xFFFDE6ED)],
+    colors: [Color(0xFFFFF3F6), backgroundGradientBottom],
   );
 
   static const LinearGradient cardGradient = LinearGradient(

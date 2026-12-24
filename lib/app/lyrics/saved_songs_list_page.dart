@@ -93,6 +93,11 @@ class _SavedSongsListPageState extends State<SavedSongsListPage> {
     final filtered = _filteredSongs;
     return Scaffold(
       backgroundColor: MetalTheme.base,
+      // Android 15+'s enforced edge-to-edge means the system nav bar is transparent and
+      // whatever's actually laid out behind it shows through — without extendBody, Scaffold
+      // reserves that strip for system UI and never paints its own body there at all, leaving
+      // a plain white box (the window's base background) instead of this gradient.
+      extendBody: true,
       appBar: AppBar(
         backgroundColor: MetalTheme.base,
         foregroundColor: MetalTheme.textPrimary,
