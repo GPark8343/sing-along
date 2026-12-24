@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -12,6 +11,7 @@ import 'app/lyrics/my_reports_page.dart';
 import 'app/lyrics/saved_songs_list_page.dart';
 import 'app/lyrics/song_tile.dart';
 import 'app/onboarding/permission_screen.dart';
+import 'app/settings/settings_page.dart';
 import 'app/theme/metal_theme.dart';
 import 'core/config/google_auth_config.dart';
 import 'core/platform/notification_bridge.dart';
@@ -92,7 +92,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   PermissionStatus _permissionStatus = const PermissionStatus(
     notificationAccessGranted: false,
   );
-  bool _signingOut = false;
   NowPlaying? _nowPlaying;
   late final NowPlayingWatcher _watcher;
   late final LyricsPageRepository _lyricsPageRepository = LyricsPageRepository(
@@ -186,23 +185,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   // Opens the Claude-found lyrics webpage for a saved song — a one-shot lookup for this exact
   // title/artist (no watcher: this song may not even be what's currently playing, if anything
   // is), independent of whatever's live on the home screen's own "현재 재생 중" card.
-  Future<void> _signOut() async {
-    setState(() => _signingOut = true);
-    try {
-      // A harmless no-op if this account never went through Google in the first place —
-      // clearing it too means the account picker shows up again next time, instead of silently
-      // re-authenticating as whoever's still remembered.
-      if (googleWebClientId.isNotEmpty) {
-        await GoogleSignIn.instance.signOut();
-      }
-      await FirebaseAuth.instance.signOut();
-      // No need to reset _signingOut on success — AuthGate swaps this whole page out for
-      // LoginPage as soon as the sign-out above fires its authStateChanges event.
-    } catch (_) {
-      if (mounted) setState(() => _signingOut = false);
-    }
-  }
-
   Future<void> _openSavedLyrics(RecentSongEntry entry) async {
     await _recordRecentSong(title: entry.title, artist: entry.artist);
     if (!mounted) return;
@@ -289,223 +271,177 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final screenWidth = MediaQuery.of(context).size.width;
     const titleRatio = 0.0611; // 22/360
     const sectionIconRatio = 0.05; // 18/360
-    // Blocks the system back gesture/button too while signing out — there's nothing sensible
-    // for it to do here except let the sign-out finish and land on LoginPage, same as every
-    // other control on this screen during this window (see the AbsorbPointer below).
-    return PopScope(
-      canPop: !_signingOut,
-      child: Scaffold(
-        // Android 15+'s enforced edge-to-edge means the system nav bar is transparent and
-        // whatever's actually laid out behind it shows through — without extendBody, Scaffold
-        // reserves that strip for system UI and never paints its own body there at all, leaving
-        // a plain white box (the window's base background) instead of this gradient.
-        extendBody: true,
-        appBar: AppBar(
-          title: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                Icons.graphic_eq,
-                size: screenWidth * titleRatio,
-                color: MetalTheme.steelBright,
-              ),
-              const SizedBox(width: 8),
-              // A flat title read plain against the same gradient every other screen already
-              // has — a brushed-chrome shine across the letters (light -> bright -> light)
-              // reads as a wordmark instead of a label, matching the rest of the metal look.
-              ShaderMask(
-                shaderCallback: (bounds) => const LinearGradient(
-                  colors: [
-                    MetalTheme.steelBright,
-                    MetalTheme.textPrimary,
-                    MetalTheme.steel,
-                  ],
-                  stops: [0.0, 0.55, 1.0],
-                ).createShader(bounds),
-                child: Text(
-                  'sing-along',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: screenWidth * titleRatio,
-                    letterSpacing: 1.4,
-                    fontWeight: FontWeight.w800,
-                  ),
+    return Scaffold(
+      // Android 15+'s enforced edge-to-edge means the system nav bar is transparent and
+      // whatever's actually laid out behind it shows through — without extendBody, Scaffold
+      // reserves that strip for system UI and never paints its own body there at all, leaving
+      // a plain white box (the window's base background) instead of this gradient.
+      extendBody: true,
+      appBar: AppBar(
+        title: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Image.asset(
+              'assets/icon/wordmark_icon.png',
+              height: screenWidth * titleRatio,
+            ),
+            const SizedBox(width: 8),
+            // A flat title read plain against the same gradient every other screen already
+            // has — a brushed-chrome shine across the letters (light -> bright -> light)
+            // reads as a wordmark instead of a label, matching the rest of the metal look.
+            ShaderMask(
+              shaderCallback: (bounds) => const LinearGradient(
+                colors: [
+                  MetalTheme.steelBright,
+                  MetalTheme.textPrimary,
+                  MetalTheme.steel,
+                ],
+                stops: [0.0, 0.55, 1.0],
+              ).createShader(bounds),
+              child: Text(
+                'sing-along',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: screenWidth * titleRatio,
+                  letterSpacing: 1.4,
+                  fontWeight: FontWeight.w800,
                 ),
               ),
-            ],
-          ),
-          actions: [
-            IconButton(
-              tooltip: '로그아웃',
-              icon: _signingOut
-                  ? const SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: MetalTheme.textMuted,
-                      ),
-                    )
-                  : const Icon(Icons.logout),
-              onPressed: _signingOut ? null : _signOut,
             ),
           ],
         ),
-        // StackFit.expand forces the gradient Container (Stack's one non-positioned child) to
-        // size to the Stack's own full extent — the default StackFit.loose instead gives it only
-        // a loose constraint, so it was still shrinking to match whatever the "현재 재생 중" card
-        // and scroll content added up to; a short song title (shorter card) or a short saved-songs
-        // list meant that total fell short of the screen, leaving the gap below it showing the
-        // Scaffold's own flat backgroundColor instead of the gradient. SizedBox.expand still
-        // matters too, so the Stack itself is asked to be the full body size in the first place.
-        body: SizedBox.expand(
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              Container(
-                decoration: const BoxDecoration(
-                  gradient: MetalTheme.backgroundGradient,
-                ),
-                child: SafeArea(
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+        actions: [
+          IconButton(
+            tooltip: '설정',
+            icon: const Icon(Icons.settings_outlined),
+            onPressed: () => Navigator.of(
+              context,
+            ).push(_fadeThroughRoute(const SettingsPage())),
+          ),
+        ],
+      ),
+      // SizedBox.expand gives its child (the gradient Container) a tight constraint matching
+      // the full body size — without it, Container shrinks to whatever the "현재 재생 중" card
+      // and scroll content add up to, leaving a gap below showing the Scaffold's own flat
+      // backgroundColor instead of the gradient whenever that content is short.
+      body: SizedBox.expand(
+        child: Container(
+          decoration: const BoxDecoration(
+            gradient: MetalTheme.backgroundGradient,
+          ),
+          child: SafeArea(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // Only the actionable "허용" card while it's still needed — once
+                  // granted, this drops off the home screen entirely instead of
+                  // collapsing to a permanent status row (that status now lives on
+                  // SettingsPage instead, reachable from the app bar).
+                  if (!_permissionStatus.allGranted) ...[
+                    PermissionOnboarding(
+                      status: _permissionStatus,
+                      onRequestNotificationAccess: () async {
+                        await NotificationBridge.openNotificationListenerSettings();
+                      },
+                    ),
+                    const SizedBox(height: 24),
+                  ],
+                  MetalCard(
                     child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        PermissionOnboarding(
-                          status: _permissionStatus,
-                          onRequestNotificationAccess: () async {
-                            await NotificationBridge.openNotificationListenerSettings();
-                          },
+                        Row(
+                          children: [
+                            Icon(
+                              Icons.graphic_eq,
+                              size: screenWidth * sectionIconRatio,
+                              color: MetalTheme.steel,
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              '현재 재생 중',
+                              style: Theme.of(context).textTheme.titleMedium
+                                  ?.copyWith(letterSpacing: 0.3),
+                            ),
+                          ],
                         ),
-                        // Tighter when the permission section above is already collapsed to its
-                        // compact granted-row form (the common case) than when it's still showing full
-                        // cards.
-                        SizedBox(
-                          height: _permissionStatus.allGranted ? 12 : 24,
-                        ),
-                        MetalCard(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  Icon(
-                                    Icons.graphic_eq,
-                                    size: screenWidth * sectionIconRatio,
-                                    color: MetalTheme.steel,
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Text(
-                                    '현재 재생 중',
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .titleMedium
-                                        ?.copyWith(letterSpacing: 0.3),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 10),
-                              if (_nowPlaying == null)
-                                const Text(
-                                  '감지된 곡이 없습니다 — 다른 앱에서 음악을 재생해보세요',
-                                  style: TextStyle(
-                                    color: MetalTheme.textSecondary,
-                                  ),
-                                )
-                              else if (!SupportedMusicApps.isSupported(
-                                _nowPlaying!.packageName,
-                              ))
-                                Text(
-                                  '지원하지 않는 앱에서 재생 중이에요 — '
-                                  '${SupportedMusicApps.displayNames.join(', ')}만 지원해요',
-                                  style: const TextStyle(
-                                    color: MetalTheme.textSecondary,
-                                  ),
-                                )
-                              else ...[
-                                Text(
-                                  _nowPlaying!.title,
-                                  style: Theme.of(context).textTheme.bodyLarge
-                                      ?.copyWith(fontWeight: FontWeight.w600),
-                                ),
-                                Text(
-                                  _nowPlaying!.artist ?? '',
-                                  style: const TextStyle(
-                                    color: MetalTheme.textSecondary,
-                                  ),
-                                ),
-                              ],
-                            ],
+                        const SizedBox(height: 10),
+                        if (_nowPlaying == null)
+                          const Text(
+                            '감지된 곡이 없습니다 — 다른 앱에서 음악을 재생해보세요',
+                            style: TextStyle(color: MetalTheme.textSecondary),
+                          )
+                        else if (!SupportedMusicApps.isSupported(
+                          _nowPlaying!.packageName,
+                        ))
+                          Text(
+                            '지원하지 않는 앱에서 재생 중이에요 — '
+                            '${SupportedMusicApps.displayNames.join(', ')}만 지원해요',
+                            style: const TextStyle(
+                              color: MetalTheme.textSecondary,
+                            ),
+                          )
+                        else ...[
+                          Text(
+                            _nowPlaying!.title,
+                            style: Theme.of(context).textTheme.bodyLarge
+                                ?.copyWith(fontWeight: FontWeight.w600),
                           ),
-                        ),
-                        const SizedBox(height: 24),
-                        if (_nowPlaying != null &&
-                            SupportedMusicApps.isSupported(
-                              _nowPlaying!.packageName,
-                            ))
-                          MetalButton(
-                            icon: Icons.lyrics_outlined,
-                            label: '가사 보기',
-                            onPressed: _showLyricsForCurrentSong,
-                          ),
-                        const SizedBox(height: 20),
-                        ..._buildRecentSongsSection(context),
-                        const SizedBox(height: 24),
-                        InkWell(
-                          borderRadius: BorderRadius.circular(8),
-                          onTap: () => Navigator.of(
-                            context,
-                          ).push(_fadeThroughRoute(const MyReportsPage())),
-                          child: const Padding(
-                            padding: EdgeInsets.symmetric(vertical: 4),
-                            child: Row(
-                              children: [
-                                Icon(
-                                  Icons.flag_outlined,
-                                  color: MetalTheme.textMuted,
-                                  size: 18,
-                                ),
-                                SizedBox(width: 8),
-                                Text(
-                                  '내가 신고한 목록',
-                                  style: TextStyle(
-                                    color: MetalTheme.textSecondary,
-                                  ),
-                                ),
-                                Spacer(),
-                                Icon(
-                                  Icons.chevron_right,
-                                  color: MetalTheme.textMuted,
-                                  size: 18,
-                                ),
-                              ],
+                          Text(
+                            _nowPlaying!.artist ?? '',
+                            style: const TextStyle(
+                              color: MetalTheme.textSecondary,
                             ),
                           ),
-                        ),
+                        ],
                       ],
                     ),
                   ),
-                ),
-              ),
-              // Blocks every control on the screen below it (not just the logout button itself)
-              // while signing out — whatever the user does here, it should just resolve to
-              // AuthGate swapping this page for LoginPage once the sign-out finishes, not let a
-              // stray tap on something else race against that.
-              if (_signingOut)
-                Positioned.fill(
-                  child: AbsorbPointer(
-                    child: Container(
-                      color: Colors.black54,
-                      child: const Center(
-                        child: CircularProgressIndicator(
-                          color: MetalTheme.steelBright,
-                        ),
+                  const SizedBox(height: 24),
+                  if (_nowPlaying != null &&
+                      SupportedMusicApps.isSupported(_nowPlaying!.packageName))
+                    MetalButton(
+                      icon: Icons.lyrics_outlined,
+                      label: '가사 보기',
+                      onPressed: _showLyricsForCurrentSong,
+                    ),
+                  const SizedBox(height: 20),
+                  ..._buildRecentSongsSection(context),
+                  const SizedBox(height: 24),
+                  InkWell(
+                    borderRadius: BorderRadius.circular(8),
+                    onTap: () => Navigator.of(
+                      context,
+                    ).push(_fadeThroughRoute(const MyReportsPage())),
+                    child: const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 4),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.flag_outlined,
+                            color: MetalTheme.textMuted,
+                            size: 18,
+                          ),
+                          SizedBox(width: 8),
+                          Text(
+                            '내가 신고한 목록',
+                            style: TextStyle(color: MetalTheme.textSecondary),
+                          ),
+                          Spacer(),
+                          Icon(
+                            Icons.chevron_right,
+                            color: MetalTheme.textMuted,
+                            size: 18,
+                          ),
+                        ],
                       ),
                     ),
                   ),
-                ),
-            ],
+                ],
+              ),
+            ),
           ),
         ),
       ),

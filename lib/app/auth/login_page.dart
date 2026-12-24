@@ -148,10 +148,9 @@ class _LoginPageState extends State<LoginPage> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Icon(
-                        Icons.graphic_eq,
-                        size: screenWidth * 0.08,
-                        color: MetalTheme.steelBright,
+                      Image.asset(
+                        'assets/icon/wordmark_icon.png',
+                        height: screenWidth * 0.08,
                       ),
                       const SizedBox(width: 8),
                       Text(
