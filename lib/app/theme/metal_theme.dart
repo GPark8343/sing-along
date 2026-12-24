@@ -1,45 +1,45 @@
 import 'package:flutter/material.dart';
 
-/// A dark, brushed-steel look shared by the home screen and the full-screen lyrics pages.
-/// Deliberately not used by the small overlay widget, which stays as it already is.
+/// A light, cherry-blossom-pastel look (inspired by StelLive's Hanayo Hiyori's white/sakura
+/// design) shared by the home screen and the full-screen lyrics pages. Deliberately not used by
+/// the small overlay widget, which stays as it already is.
 class MetalTheme {
   MetalTheme._();
 
-  static const Color base = Color(0xFF16171B); // near-black page background
-  static const Color surfaceDark = Color(0xFF232529); // card gradient, dark end
-  static const Color surfaceLight = Color(
-    0xFF3C3F45,
-  ); // card gradient, light end
+  static const Color base = Color(0xFFFFF8FA); // near-white pink page background
+  static const Color surfaceDark = Color(
+    0xFFFDEAF0,
+  ); // card gradient, pink end
+  static const Color surfaceLight = Color(0xFFFFFFFF); // card gradient, white end
   static const Color edgeHighlight = Color(
-    0xFF5A5E66,
-  ); // thin brushed-edge border
+    0xFFF3C6D4,
+  ); // thin soft-pink card/button border
   static const Color steel = Color(
-    0xFF9AA4B2,
+    0xFFE8829E,
   ); // primary accent — icons, active states
   static const Color steelBright = Color(
-    0xFFC7D0DC,
-  ); // brighter accent — highlights
-  static const Color textPrimary = Color(0xFFF2F3F5);
-  static const Color textSecondary = Color(0xFFAEB3BC);
-  static const Color textMuted = Color(0xFF74787F);
+    0xFFC94D77,
+  ); // brighter/deeper accent — highlights, focus
+  static const Color textPrimary = Color(0xFF4A3540);
+  static const Color textSecondary = Color(0xFF8C6B78);
+  static const Color textMuted = Color(0xFFB79AA6);
 
   // Flags a song this device (or another, via the shared cache) already confirmed has no
   // lyrics page, so it reads as "known dead end" rather than looking identical to a song that
-  // just hasn't been checked yet — a warm rust rather than a true red/error color, since this
-  // is informational, not a failure state.
-  static const Color noLyricsAccent = Color(0xFFC97A5B);
-  static const Color noLyricsBackground = Color(0x1EC97A5B);
+  // just hasn't been checked yet — a dusty rose, since this is informational, not a failure state.
+  static const Color noLyricsAccent = Color(0xFFC97A9B);
+  static const Color noLyricsBackground = Color(0x1EC97A9B);
 
-  // Flags a song with open user reports (see NoLyricsTile's reportCount) — an amber/warning
-  // tone, deliberately distinct from noLyricsAccent's rust so the two states read apart at a
+  // Flags a song with open user reports (see NoLyricsTile's reportCount) — a warm amber/orange
+  // tone, deliberately distinct from noLyricsAccent's rose so the two states read apart at a
   // glance: this one means "someone flagged a problem", not "confirmed no page exists".
-  static const Color reportedAccent = Color(0xFFD9A441);
-  static const Color reportedBackground = Color(0x1ED9A441);
+  static const Color reportedAccent = Color(0xFFE2984F);
+  static const Color reportedBackground = Color(0x1EE2984F);
 
   static const LinearGradient backgroundGradient = LinearGradient(
     begin: Alignment.topCenter,
     end: Alignment.bottomCenter,
-    colors: [Color(0xFF1C1D21), Color(0xFF101114)],
+    colors: [Color(0xFFFFF3F6), Color(0xFFFDE6ED)],
   );
 
   static const LinearGradient cardGradient = LinearGradient(
@@ -51,22 +51,31 @@ class MetalTheme {
   static const LinearGradient cardGradientDisabled = LinearGradient(
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
-    colors: [Color(0xFF2A2C30), Color(0xFF1C1D20)],
+    colors: [Color(0xFFF3ECEE), Color(0xFFE8DFE2)],
+  );
+
+  // A separate, saturated gradient (not cardGradient's near-white card look) for [MetalButton]'s
+  // enabled state — a primary action needs to pop against the light page background the same
+  // way the old dark theme's lighter card popped against its near-black background.
+  static const LinearGradient buttonGradient = LinearGradient(
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+    colors: [Color(0xFFF6A8C0), Color(0xFFE06A91)],
   );
 
   static ThemeData themeData() {
-    final base = ThemeData(brightness: Brightness.dark, useMaterial3: true);
+    final base = ThemeData(brightness: Brightness.light, useMaterial3: true);
     return base.copyWith(
       scaffoldBackgroundColor: MetalTheme.base,
       colorScheme: base.colorScheme.copyWith(
         primary: steel,
         secondary: steelBright,
-        surface: surfaceDark,
-        onPrimary: const Color(0xFF101114),
+        surface: surfaceLight,
+        onPrimary: Colors.white,
         onSurface: textPrimary,
       ),
       appBarTheme: const AppBarTheme(
-        backgroundColor: MetalTheme.base,
+        backgroundColor: Colors.white,
         foregroundColor: textPrimary,
         elevation: 0,
       ),
@@ -75,7 +84,7 @@ class MetalTheme {
         displayColor: textPrimary,
       ),
       iconTheme: const IconThemeData(color: steel),
-      dividerColor: const Color(0xFF2E3036),
+      dividerColor: const Color(0xFFF3D8E1),
     );
   }
 }
@@ -105,9 +114,9 @@ class MetalCard extends StatelessWidget {
         border: Border.all(color: MetalTheme.edgeHighlight, width: 0.6),
         boxShadow: const [
           BoxShadow(
-            color: Colors.black45,
-            blurRadius: 12,
-            offset: Offset(0, 4),
+            color: Color(0x33E06A91),
+            blurRadius: 16,
+            offset: Offset(0, 6),
           ),
         ],
       ),
@@ -198,8 +207,9 @@ class ReportCountBadge extends StatelessWidget {
   }
 }
 
-/// A brushed-metal button matching [MetalCard]'s look — used for the overlay show/hide toggle
-/// in place of the default flat [ElevatedButton].
+/// A brushed-metal button matching [MetalCard]'s edge/border look but filled with
+/// [MetalTheme.buttonGradient] instead of the card's near-white gradient — used for the overlay
+/// show/hide toggle in place of the default flat [ElevatedButton].
 class MetalButton extends StatelessWidget {
   const MetalButton({
     super.key,
@@ -232,10 +242,19 @@ class MetalButton extends StatelessWidget {
           padding: const EdgeInsets.symmetric(vertical: 14),
           decoration: BoxDecoration(
             gradient: enabled
-                ? MetalTheme.cardGradient
+                ? MetalTheme.buttonGradient
                 : MetalTheme.cardGradientDisabled,
             borderRadius: BorderRadius.circular(12),
             border: Border.all(color: MetalTheme.edgeHighlight, width: 0.6),
+            boxShadow: enabled
+                ? const [
+                    BoxShadow(
+                      color: Color(0x59E06A91),
+                      blurRadius: 16,
+                      offset: Offset(0, 6),
+                    ),
+                  ]
+                : null,
           ),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
@@ -244,18 +263,14 @@ class MetalButton extends StatelessWidget {
                 Icon(
                   icon,
                   size: screenWidth * _iconRatio,
-                  color: enabled
-                      ? MetalTheme.steelBright
-                      : MetalTheme.textMuted,
+                  color: enabled ? Colors.white : MetalTheme.textMuted,
                 ),
                 const SizedBox(width: 8),
               ],
               Text(
                 label,
                 style: TextStyle(
-                  color: enabled
-                      ? MetalTheme.textPrimary
-                      : MetalTheme.textMuted,
+                  color: enabled ? Colors.white : MetalTheme.textMuted,
                   fontSize: screenWidth * _labelRatio,
                   fontWeight: FontWeight.w600,
                   letterSpacing: 0.3,

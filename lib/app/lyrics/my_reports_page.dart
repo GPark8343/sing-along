@@ -110,7 +110,7 @@ class _MyReportsPageState extends State<MyReportsPage> {
         backgroundColor: MetalTheme.base,
         appBar: AppBar(
           backgroundColor: MetalTheme.base,
-          foregroundColor: Colors.white,
+          foregroundColor: MetalTheme.textPrimary,
           elevation: 0,
           title: const Text('내가 신고한 목록'),
         ),
@@ -123,7 +123,7 @@ class _MyReportsPageState extends State<MyReportsPage> {
       backgroundColor: MetalTheme.base,
       appBar: AppBar(
         backgroundColor: MetalTheme.base,
-        foregroundColor: Colors.white,
+        foregroundColor: MetalTheme.textPrimary,
         elevation: 0,
         title: const Text('내가 신고한 목록'),
       ),
@@ -144,7 +144,7 @@ class _MyReportsPageState extends State<MyReportsPage> {
                       return const Padding(
                         padding: EdgeInsets.symmetric(vertical: 16),
                         child: Center(
-                          child: CircularProgressIndicator(color: Colors.white54),
+                          child: CircularProgressIndicator(color: MetalTheme.textSecondary),
                         ),
                       );
                     }
@@ -191,7 +191,7 @@ class _MyReportsPageState extends State<MyReportsPage> {
                       return const Padding(
                         padding: EdgeInsets.symmetric(vertical: 16),
                         child: Center(
-                          child: CircularProgressIndicator(color: Colors.white54),
+                          child: CircularProgressIndicator(color: MetalTheme.textSecondary),
                         ),
                       );
                     }

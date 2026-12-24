@@ -64,7 +64,7 @@ class _SavedSongsListPageState extends State<SavedSongsListPage> {
       context: context,
       builder: (context) => AlertDialog(
         backgroundColor: MetalTheme.surfaceDark,
-        title: const Text('저장된 곡 삭제', style: TextStyle(color: Colors.white)),
+        title: const Text('저장된 곡 삭제', style: TextStyle(color: MetalTheme.textPrimary)),
         content: Text(
           '"${entry.title}"${entry.artist.isEmpty ? '' : ' - ${entry.artist}'}을(를) 삭제할까요?\n저장된 가사도 함께 삭제되며 되돌릴 수 없어요.',
           style: const TextStyle(color: MetalTheme.textSecondary),
@@ -92,11 +92,11 @@ class _SavedSongsListPageState extends State<SavedSongsListPage> {
       backgroundColor: MetalTheme.base,
       appBar: AppBar(
         backgroundColor: MetalTheme.base,
-        foregroundColor: Colors.white,
+        foregroundColor: MetalTheme.textPrimary,
         elevation: 0,
         title: Text(
           '저장된 곡 (${_songs.length})',
-          style: TextStyle(color: Colors.white, fontSize: screenWidth * 0.05),
+          style: TextStyle(color: MetalTheme.textPrimary, fontSize: screenWidth * 0.05),
         ),
       ),
       body: Container(
@@ -121,14 +121,14 @@ class _SavedSongsListPageState extends State<SavedSongsListPage> {
                     ? const Center(
                         child: Text(
                           '저장된 곡이 없습니다',
-                          style: TextStyle(color: Colors.white54),
+                          style: TextStyle(color: MetalTheme.textMuted),
                         ),
                       )
                     : filtered.isEmpty
                     ? const Center(
                         child: Text(
                           '일치하는 곡이 없습니다',
-                          style: TextStyle(color: Colors.white54),
+                          style: TextStyle(color: MetalTheme.textMuted),
                         ),
                       )
                     : ListView.separated(
@@ -192,7 +192,7 @@ class _SavedSongsListPageState extends State<SavedSongsListPage> {
     return TextField(
       controller: _searchController,
       onChanged: (value) => setState(() => _query = value),
-      style: TextStyle(color: Colors.white, fontSize: screenWidth * textRatio),
+      style: TextStyle(color: MetalTheme.textPrimary, fontSize: screenWidth * textRatio),
       decoration: InputDecoration(
         hintText: '곡 제목이나 가수로 검색',
         hintStyle: TextStyle(

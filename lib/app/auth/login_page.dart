@@ -157,7 +157,7 @@ class _LoginPageState extends State<LoginPage> {
                       Text(
                         'sing-along',
                         style: TextStyle(
-                          color: Colors.white,
+                          color: MetalTheme.textPrimary,
                           fontSize: screenWidth * 0.08,
                           fontWeight: FontWeight.w800,
                           letterSpacing: 1.4,
@@ -182,7 +182,7 @@ class _LoginPageState extends State<LoginPage> {
                         TextField(
                           controller: _emailController,
                           keyboardType: TextInputType.emailAddress,
-                          style: const TextStyle(color: Colors.white),
+                          style: const TextStyle(color: MetalTheme.textPrimary),
                           decoration: const InputDecoration(
                             labelText: '이메일',
                             labelStyle: TextStyle(color: MetalTheme.textMuted),
@@ -198,7 +198,7 @@ class _LoginPageState extends State<LoginPage> {
                         TextField(
                           controller: _passwordController,
                           obscureText: true,
-                          style: const TextStyle(color: Colors.white),
+                          style: const TextStyle(color: MetalTheme.textPrimary),
                           decoration: const InputDecoration(
                             labelText: '비밀번호',
                             labelStyle: TextStyle(color: MetalTheme.textMuted),

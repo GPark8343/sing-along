@@ -162,7 +162,7 @@ class _FullScreenLyricsPageState extends State<FullScreenLyricsPage> {
       context: context,
       builder: (context) => AlertDialog(
         backgroundColor: MetalTheme.surfaceDark,
-        title: const Text('가사를 못 찾았다고 신고할까요?', style: TextStyle(color: Colors.white)),
+        title: const Text('가사를 못 찾았다고 신고할까요?', style: TextStyle(color: MetalTheme.textPrimary)),
         content: _contactNotice,
         actions: [
           TextButton(
@@ -217,7 +217,7 @@ class _FullScreenLyricsPageState extends State<FullScreenLyricsPage> {
       builder: (context) => StatefulBuilder(
         builder: (context, setDialogState) => AlertDialog(
           backgroundColor: MetalTheme.surfaceDark,
-          title: const Text('이 페이지를 신고할까요?', style: TextStyle(color: Colors.white)),
+          title: const Text('이 페이지를 신고할까요?', style: TextStyle(color: MetalTheme.textPrimary)),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -243,7 +243,7 @@ class _FullScreenLyricsPageState extends State<FullScreenLyricsPage> {
                           contentPadding: EdgeInsets.zero,
                           title: Text(
                             category.label,
-                            style: const TextStyle(color: Colors.white, fontSize: 14),
+                            style: const TextStyle(color: MetalTheme.textPrimary, fontSize: 14),
                           ),
                           value: category,
                           activeColor: MetalTheme.noLyricsAccent,
@@ -299,7 +299,7 @@ class _FullScreenLyricsPageState extends State<FullScreenLyricsPage> {
       backgroundColor: MetalTheme.base,
       appBar: AppBar(
         backgroundColor: MetalTheme.base,
-        foregroundColor: Colors.white,
+        foregroundColor: MetalTheme.textPrimary,
         elevation: 0,
         title: Text(_titleAndArtist, overflow: TextOverflow.ellipsis),
         actions: _webpageUrl != null
@@ -309,7 +309,7 @@ class _FullScreenLyricsPageState extends State<FullScreenLyricsPage> {
                   onPressed: (_reportSending || _reportSent) ? null : _reportBadPage,
                   icon: Icon(
                     _reportSent ? Icons.check_circle_outline : Icons.flag_outlined,
-                    color: _reportSent ? Colors.white24 : Colors.white70,
+                    color: _reportSent ? MetalTheme.textMuted : MetalTheme.textSecondary,
                   ),
                 ),
               ]
@@ -361,11 +361,11 @@ class _FullScreenLyricsPageState extends State<FullScreenLyricsPage> {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      CircularProgressIndicator(color: Colors.white54),
+                      CircularProgressIndicator(color: MetalTheme.textSecondary),
                       SizedBox(height: 16),
                       Text(
                         '가사 페이지 검색 중...',
-                        style: TextStyle(color: Colors.white54),
+                        style: TextStyle(color: MetalTheme.textSecondary),
                       ),
                     ],
                   ),
@@ -431,7 +431,7 @@ class _FullScreenLyricsPageState extends State<FullScreenLyricsPage> {
                                 : MetalTheme.noLyricsAccent,
                             side: BorderSide(
                               color: _reportSent
-                                  ? Colors.white24
+                                  ? MetalTheme.textMuted
                                   : MetalTheme.noLyricsAccent.withValues(
                                       alpha: 0.6,
                                     ),
