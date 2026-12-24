@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../core/text/phonetic_search.dart';
 import '../../data/hive/models/recent_song_entry.dart';
 import '../theme/metal_theme.dart';
 import 'song_tile.dart';
@@ -47,14 +48,17 @@ class _SavedSongsListPageState extends State<SavedSongsListPage> {
     super.dispose();
   }
 
+  // PhoneticSearch.matches also covers plain substring matching (its normalize() passes
+  // non-Hangul/non-kana text through as-is, just lowercased) — this isn't a separate fallback
+  // on top of a raw .contains() check, it's the only check needed.
   List<RecentSongEntry> get _filteredSongs {
-    final needle = _query.trim().toLowerCase();
+    final needle = _query.trim();
     if (needle.isEmpty) return _songs;
     return _songs
         .where(
           (entry) =>
-              entry.title.toLowerCase().contains(needle) ||
-              entry.artist.toLowerCase().contains(needle),
+              PhoneticSearch.matches(entry.title, needle) ||
+              PhoneticSearch.matches(entry.artist, needle),
         )
         .toList();
   }

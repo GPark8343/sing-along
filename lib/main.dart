@@ -281,9 +281,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         title: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Image.asset(
-              'assets/icon/wordmark_icon.png',
-              height: screenWidth * titleRatio,
+            Icon(
+              Icons.graphic_eq,
+              size: screenWidth * titleRatio,
+              color: MetalTheme.steelBright,
             ),
             const SizedBox(width: 8),
             // A flat title read plain against the same gradient every other screen already
