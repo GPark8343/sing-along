@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:google_fonts/google_fonts.dart';
 
 /// A light, cherry-blossom-pastel look (inspired by StelLive's Hanayo Hiyori's white/sakura
 /// design) shared by the home screen and the full-screen lyrics pages. Deliberately not used by
@@ -78,7 +79,15 @@ class MetalTheme {
   // multi-line style (a song title + artist can run long) and isn't meant to match this one.
   static TextStyle appBarTitleStyle(BuildContext context) {
     final screenWidth = MediaQuery.of(context).size.width;
-    return TextStyle(color: textPrimary, fontSize: screenWidth * 0.05);
+    // Gowun Dodum — a soft, rounded Hangul sans, swapped in for the system default's harder
+    // edges to match the rest of this screen's pastel, soft-cornered look.
+    return GoogleFonts.gowunDodum(
+      textStyle: TextStyle(
+        color: Colors.black,
+        fontSize: screenWidth * 0.05,
+        fontWeight: FontWeight.w700,
+      ),
+    );
   }
 
   static ThemeData themeData() {
