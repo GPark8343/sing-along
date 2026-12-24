@@ -109,13 +109,8 @@ class _MyReportsPageState extends State<MyReportsPage> {
 
   @override
   Widget build(BuildContext context) {
-    final screenWidth = MediaQuery.of(context).size.width;
-    // Matches SavedSongsListPage's own title styling exactly, so the two list screens' app bars
-    // read as the same visual family instead of one using the theme's default AppBar title style.
-    final titleStyle = TextStyle(
-      color: MetalTheme.textPrimary,
-      fontSize: screenWidth * 0.05,
-    );
+    // Shared across every plain AppBar title in the app — see MetalTheme.appBarTitleStyle.
+    final titleStyle = MetalTheme.appBarTitleStyle(context);
     final openStream = _reportService.myReports();
     final resolvedStream = _reportService.myResolvedReports();
     if (openStream == null || resolvedStream == null) {

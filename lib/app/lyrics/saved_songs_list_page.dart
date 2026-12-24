@@ -93,7 +93,6 @@ class _SavedSongsListPageState extends State<SavedSongsListPage> {
 
   @override
   Widget build(BuildContext context) {
-    final screenWidth = MediaQuery.of(context).size.width;
     final filtered = _filteredSongs;
     return Scaffold(
       backgroundColor: MetalTheme.base,
@@ -108,10 +107,7 @@ class _SavedSongsListPageState extends State<SavedSongsListPage> {
         elevation: 0,
         title: Text(
           '저장된 곡 (${_songs.length})',
-          style: TextStyle(
-            color: MetalTheme.textPrimary,
-            fontSize: screenWidth * 0.05,
-          ),
+          style: MetalTheme.appBarTitleStyle(context),
         ),
       ),
       // SizedBox.expand forces the gradient to cover the full body area regardless of how many

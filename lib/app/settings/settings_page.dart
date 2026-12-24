@@ -71,7 +71,7 @@ class _SettingsPageState extends State<SettingsPage> {
           backgroundColor: MetalTheme.base,
           foregroundColor: MetalTheme.textPrimary,
           elevation: 0,
-          title: const Text('설정'),
+          title: Text('설정', style: MetalTheme.appBarTitleStyle(context)),
         ),
         body: SizedBox.expand(
           child: Stack(

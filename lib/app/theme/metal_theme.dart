@@ -71,6 +71,16 @@ class MetalTheme {
     colors: [Color(0xFFF6A8C0), Color(0xFFE06A91)],
   );
 
+  // Every plain single-line AppBar title in the app (저장된 곡/내가 신고한 목록/설정/FAQ, ...) uses
+  // this — before it existed each screen set its own ad hoc style (some sized by screen width,
+  // some just left at the theme's own AppBar default), so they didn't actually read as the same
+  // weight/size next to each other. The lyrics screen's own title is a separate, taller
+  // multi-line style (a song title + artist can run long) and isn't meant to match this one.
+  static TextStyle appBarTitleStyle(BuildContext context) {
+    final screenWidth = MediaQuery.of(context).size.width;
+    return TextStyle(color: textPrimary, fontSize: screenWidth * 0.05);
+  }
+
   static ThemeData themeData() {
     final base = ThemeData(brightness: Brightness.light, useMaterial3: true);
     return base.copyWith(

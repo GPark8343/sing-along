@@ -53,7 +53,7 @@ class FaqPage extends StatelessWidget {
         backgroundColor: MetalTheme.base,
         foregroundColor: MetalTheme.textPrimary,
         elevation: 0,
-        title: const Text('자주 묻는 질문'),
+        title: Text('자주 묻는 질문', style: MetalTheme.appBarTitleStyle(context)),
       ),
       body: SizedBox.expand(
         child: Container(
