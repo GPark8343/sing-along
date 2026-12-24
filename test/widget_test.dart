@@ -10,7 +10,8 @@ import 'package:sing_along/main.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+  final messenger =
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
 
   const notificationChannel = MethodChannel('sing_along/notification');
   const positionChannel = EventChannel('sing_along/playback_position');
@@ -43,15 +44,25 @@ void main() {
     messenger.setMockStreamHandler(positionChannel, null);
   });
 
-  testWidgets('Home page renders permission onboarding', (WidgetTester tester) async {
-    final recentSongsBox = await Hive.openBox<RecentSongEntry>('widget_test_recent_songs');
-    final lyricsPageUrlsBox = await Hive.openBox<String>('widget_test_lyrics_page_urls');
-    await tester.pumpWidget(SingAlongApp(
-      boxes: HiveBoxes(
-        recentSongs: recentSongsBox,
-        lyricsPageUrls: lyricsPageUrlsBox,
+  testWidgets('Home page renders permission onboarding', (
+    WidgetTester tester,
+  ) async {
+    final recentSongsBox = await Hive.openBox<RecentSongEntry>(
+      'widget_test_recent_songs',
+    );
+    final lyricsPageUrlsBox = await Hive.openBox<String>(
+      'widget_test_lyrics_page_urls',
+    );
+    final appPrefsBox = await Hive.openBox<bool>('widget_test_app_prefs');
+    await tester.pumpWidget(
+      SingAlongApp(
+        boxes: HiveBoxes(
+          recentSongs: recentSongsBox,
+          lyricsPageUrls: lyricsPageUrlsBox,
+          appPrefs: appPrefsBox,
+        ),
       ),
-    ));
+    );
     await tester.pump();
 
     expect(find.text('sing-along'), findsOneWidget);

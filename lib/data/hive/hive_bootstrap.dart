@@ -5,20 +5,26 @@ import 'models/recent_song_entry.dart';
 
 const String recentSongsBoxName = 'recent_songs_v1';
 const String lyricsPageUrlBoxName = 'lyrics_page_url_v1';
+const String appPrefsBoxName = 'app_prefs_v1';
 
 class HiveBoxes {
   const HiveBoxes({
     required this.recentSongs,
     required this.lyricsPageUrls,
+    required this.appPrefs,
   });
 
   final Box<RecentSongEntry> recentSongs;
   // String, not a custom HiveType — see LyricsPageRepository for why a plain empty-string
   // sentinel is enough here (no other fields worth modeling for a single cached URL).
   final Box<String> lyricsPageUrls;
+  // Small standalone flags (e.g. "has this device already seen the first-run guide") — a plain
+  // bool box rather than a HiveType, same reasoning as lyricsPageUrls above: nothing here is
+  // structured enough to need its own model.
+  final Box<bool> appPrefs;
 }
 
-/// Initializes Hive and opens both boxes this app uses.
+/// Initializes Hive and opens all the boxes this app uses.
 Future<HiveBoxes> initHive() async {
   await Hive.initFlutter();
   if (!Hive.isAdapterRegistered(2)) {
@@ -26,8 +32,10 @@ Future<HiveBoxes> initHive() async {
   }
   final recentSongs = await Hive.openBox<RecentSongEntry>(recentSongsBoxName);
   final lyricsPageUrls = await Hive.openBox<String>(lyricsPageUrlBoxName);
+  final appPrefs = await Hive.openBox<bool>(appPrefsBoxName);
   return HiveBoxes(
     recentSongs: recentSongs,
     lyricsPageUrls: lyricsPageUrls,
+    appPrefs: appPrefs,
   );
 }

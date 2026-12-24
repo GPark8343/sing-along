@@ -1,8 +1,11 @@
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 
 import '../../core/config/google_auth_config.dart';
+import '../onboarding/faq_page.dart';
+import '../onboarding/guide_book_page.dart';
 import '../onboarding/permission_screen.dart';
 import '../theme/metal_theme.dart';
 
@@ -41,9 +44,13 @@ class _SettingsPageState extends State<SettingsPage> {
         await GoogleSignIn.instance.signOut();
       }
       await FirebaseAuth.instance.signOut();
-      // No need to reset _signingOut on success — AuthGate swaps the whole app out for
-      // LoginPage as soon as the sign-out above fires its authStateChanges event, tearing down
-      // this pushed route along with everything beneath it.
+      // AuthGate only swaps what the *root* route itself renders (HomePage -> LoginPage) once
+      // the authStateChanges event above fires — it has no way to pop whatever's pushed on top
+      // of that root route, so without this, this page (and its "로그아웃 중..." spinner) would
+      // just sit there forever, stuck in front of a LoginPage nobody can see yet.
+      if (mounted) {
+        Navigator.of(context).popUntil((route) => route.isFirst);
+      }
     } catch (_) {
       if (mounted) setState(() => _signingOut = false);
     }
@@ -131,6 +138,74 @@ class _SettingsPageState extends State<SettingsPage> {
                                 ),
                               ),
                             ],
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                        InkWell(
+                          borderRadius: BorderRadius.circular(8),
+                          onTap: () => Navigator.of(context).push(
+                            CupertinoPageRoute(
+                              builder: (context) => const GuideBookPage(),
+                            ),
+                          ),
+                          child: const Padding(
+                            padding: EdgeInsets.symmetric(vertical: 4),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  Icons.menu_book_outlined,
+                                  color: MetalTheme.textMuted,
+                                  size: 18,
+                                ),
+                                SizedBox(width: 8),
+                                Text(
+                                  '앱 사용법 보기',
+                                  style: TextStyle(
+                                    color: MetalTheme.textSecondary,
+                                  ),
+                                ),
+                                Spacer(),
+                                Icon(
+                                  Icons.chevron_right,
+                                  color: MetalTheme.textMuted,
+                                  size: 18,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        InkWell(
+                          borderRadius: BorderRadius.circular(8),
+                          onTap: () => Navigator.of(context).push(
+                            CupertinoPageRoute(
+                              builder: (context) => const FaqPage(),
+                            ),
+                          ),
+                          child: const Padding(
+                            padding: EdgeInsets.symmetric(vertical: 4),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  Icons.help_outline,
+                                  color: MetalTheme.textMuted,
+                                  size: 18,
+                                ),
+                                SizedBox(width: 8),
+                                Text(
+                                  '자주 묻는 질문',
+                                  style: TextStyle(
+                                    color: MetalTheme.textSecondary,
+                                  ),
+                                ),
+                                Spacer(),
+                                Icon(
+                                  Icons.chevron_right,
+                                  color: MetalTheme.textMuted,
+                                  size: 18,
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                         const SizedBox(height: 32),

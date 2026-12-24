@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_sign_in/google_sign_in.dart';
@@ -10,6 +11,7 @@ import 'app/lyrics/full_screen_lyrics_page.dart';
 import 'app/lyrics/my_reports_page.dart';
 import 'app/lyrics/saved_songs_list_page.dart';
 import 'app/lyrics/song_tile.dart';
+import 'app/onboarding/guide_book_page.dart';
 import 'app/onboarding/permission_screen.dart';
 import 'app/settings/settings_page.dart';
 import 'app/theme/metal_theme.dart';
@@ -105,6 +107,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   );
   StreamSubscription<NowPlaying?>? _positionSubscription;
 
+  static const _hasSeenGuideKey = 'hasSeenGuide';
+
   @override
   void initState() {
     super.initState();
@@ -115,6 +119,16 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       setState(() => _nowPlaying = event);
     });
     _refreshStatus();
+    // Checked once per cold start, after the first frame (not synchronously in initState) so
+    // the guide pushes on top of an already-built HomePage instead of racing its own first
+    // build — this screen itself has nothing further to show a brand-new user anyway.
+    if (!(widget.boxes.appPrefs.get(_hasSeenGuideKey) ?? false)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        widget.boxes.appPrefs.put(_hasSeenGuideKey, true);
+        Navigator.of(context).push(_swipeableRoute(const GuideBookPage()));
+      });
+    }
   }
 
   @override
@@ -189,7 +203,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     await _recordRecentSong(title: entry.title, artist: entry.artist);
     if (!mounted) return;
     await Navigator.of(context).push(
-      _fadeThroughRoute(
+      _swipeableRoute(
         FullScreenLyricsPage(
           lyricsPageRepository: _lyricsPageRepository,
           title: entry.title,
@@ -214,7 +228,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
     if (!mounted) return;
     await Navigator.of(context).push(
-      _fadeThroughRoute(
+      _swipeableRoute(
         FullScreenLyricsPage(
           lyricsPageRepository: _lyricsPageRepository,
           title: nowPlaying.title,
@@ -230,7 +244,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   // longer has its own separate search field/count button for this.
   void _openSavedSongsList() {
     Navigator.of(context).push(
-      _fadeThroughRoute(
+      _swipeableRoute(
         SavedSongsListPage(
           songs: _recentSongsSorted(),
           onOpen: _openSavedLyrics,
@@ -317,7 +331,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             icon: const Icon(Icons.settings_outlined),
             onPressed: () => Navigator.of(
               context,
-            ).push(_fadeThroughRoute(const SettingsPage())),
+            ).push(_swipeableRoute(const SettingsPage())),
           ),
         ],
       ),
@@ -415,7 +429,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                     borderRadius: BorderRadius.circular(8),
                     onTap: () => Navigator.of(
                       context,
-                    ).push(_fadeThroughRoute(const MyReportsPage())),
+                    ).push(_swipeableRoute(const MyReportsPage())),
                     child: const Padding(
                       padding: EdgeInsets.symmetric(vertical: 4),
                       child: Row(
@@ -520,25 +534,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 }
 
-// A gentle cross-fade + scale instead of the default MaterialPageRoute slide-from-right.
-PageRoute<T> _fadeThroughRoute<T>(Widget page) {
-  return PageRouteBuilder<T>(
-    transitionDuration: const Duration(milliseconds: 280),
-    reverseTransitionDuration: const Duration(milliseconds: 220),
-    pageBuilder: (context, animation, secondaryAnimation) => page,
-    transitionsBuilder: (context, animation, secondaryAnimation, child) {
-      final curved = CurvedAnimation(
-        parent: animation,
-        curve: Curves.easeOutCubic,
-        reverseCurve: Curves.easeInCubic,
-      );
-      return FadeTransition(
-        opacity: curved,
-        child: ScaleTransition(
-          scale: Tween<double>(begin: 0.97, end: 1.0).animate(curved),
-          child: child,
-        ),
-      );
-    },
-  );
+// CupertinoPageRoute rather than a hand-rolled PageRouteBuilder — its slide-from-right
+// transition comes with a built-in edge-swipe-to-pop gesture (drag from the left edge to slide
+// the page back out, same as iOS), which a plain PageRouteBuilder doesn't get for free. Used for
+// every pushed screen in this app (SettingsPage, SavedSongsListPage, MyReportsPage,
+// FullScreenLyricsPage), on Android too — CupertinoPageRoute isn't restricted to iOS, it's just
+// a route type with this specific look/gesture regardless of platform.
+PageRoute<T> _swipeableRoute<T>(Widget page) {
+  return CupertinoPageRoute<T>(builder: (context) => page);
 }
