@@ -55,3 +55,12 @@ app.*.map.json
 # fill in PERPLEXITY_API_KEY (and GOOGLE_WEB_CLIENT_ID, if using Google sign-in), then run with
 # `flutter run --dart-define-from-file=env.local.json`.
 env.local.json
+
+# Release signing — the upload keystore and its passwords. NEVER commit these: whoever has
+# this file can sign updates to the app as if they were you. Back both of these up somewhere
+# safe *outside* this repo (a password manager, encrypted cloud storage, ...) — losing them
+# means losing the ability to publish updates under this app's existing Play Store listing.
+/android/key.properties
+/android/app/upload-keystore.jks
+/android/app/*.jks
+/android/app/*.keystore
