@@ -2,6 +2,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:google_sign_in/google_sign_in.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/config/google_auth_config.dart';
 import '../onboarding/faq_page.dart';
@@ -54,6 +55,50 @@ class _SettingsPageState extends State<SettingsPage> {
     } catch (_) {
       if (mounted) setState(() => _signingOut = false);
     }
+  }
+
+  // No in-app self-service deletion flow yet — this just opens an email to the address that
+  // already handles every other inquiry in this app (report dialogs, FAQ), with the account's
+  // own email pre-filled so there's no back-and-forth to identify which account to delete.
+  Future<void> _requestAccountDeletion() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: MetalTheme.surfaceDark,
+        title: const Text(
+          '계정 삭제를 요청할까요?',
+          style: TextStyle(color: MetalTheme.textPrimary),
+        ),
+        content: const Text(
+          '메일 앱이 열리면 그대로 보내주세요. 확인 후 계정과 관련된 데이터를 삭제해드려요.',
+          style: TextStyle(color: MetalTheme.textSecondary),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('취소'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('메일 보내기'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    final email = FirebaseAuth.instance.currentUser?.email ?? '(알 수 없음)';
+    final subject = Uri.encodeComponent('sing-along 계정 삭제 요청');
+    // Uri(queryParameters: ...) encodes spaces as "+" (the application/x-www-form-urlencoded
+    // convention for HTTP query strings), but mailto's subject/body fields follow RFC 6068,
+    // where "+" is a literal character — mail apps render it as-is instead of a space. Building
+    // the query string by hand with Uri.encodeComponent (which uses %20) avoids that.
+    final body = Uri.encodeComponent(
+      '계정 이메일: $email\n\n이 계정과 관련된 데이터 삭제를 요청합니다.',
+    );
+    final uri = Uri.parse(
+      'mailto:inging8343@gmail.com?subject=$subject&body=$body',
+    );
+    await launchUrl(uri);
   }
 
   @override
@@ -231,6 +276,14 @@ class _SettingsPageState extends State<SettingsPage> {
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(12),
                             ),
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        TextButton(
+                          onPressed: _requestAccountDeletion,
+                          child: const Text(
+                            '계정 삭제 요청',
+                            style: TextStyle(color: MetalTheme.textMuted),
                           ),
                         ),
                       ],
