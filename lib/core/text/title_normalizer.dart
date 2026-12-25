@@ -77,7 +77,12 @@ class TitleNormalizer {
   static String cacheKey(String title, String artist) {
     final normalizedTitle = normalizeTitle(title).toLowerCase().trim();
     final normalizedArtist = primaryArtist(artist).toLowerCase().trim();
-    return '$normalizedTitle::$normalizedArtist';
+    // This key is used as a literal Firestore document ID (lyricsPages, missingLyricsReports,
+    // ...), where "/" is a path separator rather than a plain character — a cover-channel title
+    // like "<title> [<original> | <artist>] / <cover artist> Cover" can leave one in even after
+    // normalizeTitle, which breaks every Firestore read/write for that song with "Document
+    // references must have an even number of segments" instead of a clean miss.
+    return '$normalizedTitle::$normalizedArtist'.replaceAll('/', '-');
   }
 
   // Cover-upload channels (common on YouTube/YouTube Music for J-pop/K-indie covers) tend to
