@@ -75,6 +75,7 @@ class SingAlongApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'sing-along',
+      debugShowCheckedModeBanner: false,
       theme: MetalTheme.themeData(),
       home: AuthGate(boxes: boxes),
     );
